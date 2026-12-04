@@ -1,10 +1,37 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 import {
   poseToJointAngles,
   SERVO_LAYOUT,
 } from "./config.js";
+
+const GLB_MODEL_URL = new URL(
+  "../assets/tonybot_rigged.glb",
+  import.meta.url,
+).href;
+
+const GLB_MODEL_SCALE = 15.0;
+
+const GLB_SERVO_NODE_NAMES = Object.freeze({
+  1: "servo_01_r_hip_yaw",
+  2: "servo_02_r_ankle",
+  3: "servo_03_r_knee",
+  4: "servo_04_r_hip_pitch",
+  5: "servo_05_r_hip_roll",
+  6: "servo_06_l_elbow",
+  7: "servo_07_l_shoulder_roll",
+  8: "servo_08_l_shoulder_pitch",
+  9: "servo_09_l_hip_yaw",
+  10: "servo_10_l_ankle",
+  11: "servo_11_l_knee",
+  12: "servo_12_l_hip_pitch",
+  13: "servo_13_l_hip_roll",
+  14: "servo_14_r_elbow",
+  15: "servo_15_r_shoulder_roll",
+  16: "servo_16_r_shoulder_pitch",
+});
 
 /*
  * Tonybot visual FK model v2
@@ -77,9 +104,9 @@ const AXIS_BY_JOINT = Object.freeze({
   r_hip_roll: "z",
 
   // 机器人左臂：ID8 → ID7 → ID6
-  l_shoulder_pitch: "x", // ID8，胸内根部旋转
-  l_shoulder_roll: "y",  // ID7，肩关节
-  l_elbow: "y",          // ID6，和 ID7 平行
+  l_shoulder_pitch: "x", // ID8：胸内根部旋转轴
+  l_shoulder_roll: "z",  // ID7：肩轴
+  l_elbow: "z",          // ID6：肘轴，与 ID7 平行
 
   l_hip_yaw: "y",
   l_ankle: "x",
@@ -88,9 +115,9 @@ const AXIS_BY_JOINT = Object.freeze({
   l_hip_roll: "z",
 
   // 机器人右臂：ID16 → ID15 → ID14
-  r_shoulder_pitch: "x", // ID16，胸内根部旋转
-  r_shoulder_roll: "y",  // ID15，肩关节
-  r_elbow: "y",          // ID14，和 ID15 平行
+  r_shoulder_pitch: "x", // ID16：胸内根部旋转轴
+  r_shoulder_roll: "z",  // ID15：肩轴
+  r_elbow: "z",          // ID14：肘轴，与 ID15 平行
 });
 
 /*
@@ -133,6 +160,7 @@ const SERVO_META = Object.fromEntries(
     servo.id,
     {
       joint: servo.joint,
+      group: servo.group,
       axis: AXIS_BY_JOINT[servo.joint],
       axisType: servo.axisType,
       visualSign: VISUAL_SIGN_BY_JOINT[servo.joint] ?? 1,
@@ -154,6 +182,15 @@ export class RobotScene {
     this.jointParts = {};
     this.servoParts = {};
     this.servoActuators = {};
+    this.glbActuators = {};
+    this.glbFeet = { left: null, right: null };
+    this.glbLabels = [];
+    this.modelMode = "procedural";
+    this.glbReady = false;
+    this.glbLoading = false;
+    this.glbError = null;
+    this.lastPose = null;
+    this.onModelModeChange = null;
     this.robotRig = {
       pivots: {},
       markers: {},
@@ -209,8 +246,18 @@ export class RobotScene {
     this.robotGroup = new THREE.Group();
     this.robotGroup.name = "tonybot";
 
+    this.proceduralGroup = new THREE.Group();
+    this.proceduralGroup.name = "tonybot_procedural";
+    this.robotGroup.add(this.proceduralGroup);
+
+    this.glbGroup = new THREE.Group();
+    this.glbGroup.name = "tonybot_glb";
+    this.glbGroup.visible = false;
+    this.robotGroup.add(this.glbGroup);
+
     this.scene.add(this.robotGroup);
     this.buildRobotModel();
+    this.loadGlbModel();
   }
 
   setupLights() {
@@ -884,32 +931,59 @@ export class RobotScene {
     const actuator =
       this.servoActuators[id];
 
-    if (!actuator) {
-      return;
+    if (actuator) {
+      const finalAngle =
+        angle * actuator.visualSign;
+
+      actuator.hornGroup.rotation.set(
+        0,
+        0,
+        0,
+      );
+
+      if (actuator.axis === "x") {
+        actuator.hornGroup.rotation.x =
+          finalAngle;
+      }
+
+      if (actuator.axis === "y") {
+        actuator.hornGroup.rotation.y =
+          finalAngle;
+      }
+
+      if (actuator.axis === "z") {
+        actuator.hornGroup.rotation.z =
+          finalAngle;
+      }
     }
 
-    const finalAngle =
-      angle * actuator.visualSign;
+    const glbActuator =
+      this.glbActuators[id];
 
-    actuator.hornGroup.rotation.set(
-      0,
-      0,
-      0,
-    );
+    if (glbActuator && glbActuator.node) {
+      const finalAngle =
+        angle * glbActuator.visualSign;
 
-    if (actuator.axis === "x") {
-      actuator.hornGroup.rotation.x =
-        finalAngle;
-    }
+      glbActuator.node.rotation.set(
+        0,
+        0,
+        0,
+      );
 
-    if (actuator.axis === "y") {
-      actuator.hornGroup.rotation.y =
-        finalAngle;
-    }
+      if (glbActuator.axis === "x") {
+        glbActuator.node.rotation.x =
+          finalAngle;
+      }
 
-    if (actuator.axis === "z") {
-      actuator.hornGroup.rotation.z =
-        finalAngle;
+      if (glbActuator.axis === "y") {
+        glbActuator.node.rotation.y =
+          finalAngle;
+      }
+
+      if (glbActuator.axis === "z") {
+        glbActuator.node.rotation.z =
+          finalAngle;
+      }
     }
   }
 
@@ -1646,6 +1720,17 @@ export class RobotScene {
   }
 
   buildArm(side, bodyRoot) {
+    /*
+     * 坐标：
+     * +X = 机器人左侧
+     * +Y = 上
+     * +Z = 机器人前方
+     *
+     * 正面看：
+     * 机器人左臂 ID8/7/6 位于画面右侧
+     * 机器人右臂 ID16/15/14 位于画面左侧
+     */
+
     const isLeft = side === "left";
     const sign = isLeft ? 1 : -1;
     const sideKey = isLeft ? "l" : "r";
@@ -1663,16 +1748,19 @@ export class RobotScene {
         };
 
     /*
-     * ID8 / ID16：
-     * 外壳固定在胸腔里，输出轴带动整条手臂。
+     * =========================================================
+     * ID8 / ID16
+     * 根部舵机固定在胸腔内部。
+     * 输出轴沿 X，旋转整套肩膀、上臂、肘和前臂。
+     * =========================================================
      */
+
     const rootServo = this.createServoActuator(
       ids.root,
       bodyRoot,
       {
         side: sideKey,
         axis: "x",
-        mountMode: "case-fixed",
 
         position: v3(
           sign * MODEL.shoulderDriveX,
@@ -1680,193 +1768,301 @@ export class RobotScene {
           0,
         ),
 
-        // 黑色外壳隐藏在胸内
+        // 舵机黑色外壳收在胸腔内部
         caseOffset: v3(
-          -sign * 0.50,
+          -sign * 0.52,
           0,
           0,
         ),
+
+        caseRotation: new THREE.Euler(
+          0,
+          0,
+          0,
+        ),
+
+        scale: 0.90,
       },
     );
 
     /*
-     * ID8 输出端到 ID7 安装位置。
-     * 这里只是很短的肩部安装架，不是长上臂。
+     * ID8/16 输出轴延伸到外侧肩部。
+     * 这根短横梁属于 ID8/16 控制的部分。
      */
-    const shoulderMountLength = 0.72;
 
-    const shoulderMount = this.createBox(
-      shoulderMountLength,
-      0.24,
-      0.82,
-      this.materials.bracket,
-    );
+    const shoulderReach =
+      MODEL.shoulderOuterX -
+      MODEL.shoulderDriveX;
 
-    shoulderMount.position.set(
-      sign * shoulderMountLength * 0.5,
-      0,
-      0,
-    );
-
-    rootServo.childRoot.add(shoulderMount);
-
-    /*
-     * ID7 / ID15：
-     * 外壳固定在 ID8 控制的肩部框架上。
-     * 必须紧挨胸口。
-     */
-    const shoulderServo = this.createServoActuator(
-      ids.shoulder,
+    this.createAxleX(
       rootServo.childRoot,
-      {
-        side: sideKey,
-        axis: "y",
-        mountMode: "case-fixed",
+      shoulderReach,
+      sign,
+      0.11,
+    );
 
-        position: v3(
-          sign * shoulderMountLength,
-          0,
-          0,
-        ),
+    const shoulderCarrier = this.createBox(
+      shoulderReach,
+      0.28,
+      0.88,
+      this.materials.bracket,
+    );
 
-        /*
-         * 舵机外壳放在肩轴附近，
-         * 不能再沿上臂偏移一大段。
-         */
-        caseOffset: v3(
-          sign * 0.10,
-          -0.52,
-          0,
-        ),
+    shoulderCarrier.position.set(
+      sign * shoulderReach * 0.5,
+      0,
+      0,
+    );
 
-        caseRotation: new THREE.Euler(
-          0,
-          0,
-          0,
-        ),
-      },
+    rootServo.childRoot.add(
+      shoulderCarrier,
+    );
+
+    this.createBearingX(
+      rootServo.childRoot,
+      0,
+      0.82,
+    );
+
+    this.createBearingX(
+      rootServo.childRoot,
+      sign * shoulderReach,
+      0.96,
     );
 
     /*
-     * ID7 输出盘带动的上臂。
-     * 这一段包含白色连接板和 ID6 外壳。
+     * 外侧肩部轴心。
+     *
+     * 注意：
+     * 到这里仅仅是从胸内根轴到外侧肩膀，
+     * 还没有开始画上臂。
      */
-    const upperArmLength = 2.05;
 
-    const upperArmTop = this.createBox(
-      upperArmLength,
-      0.14,
-      0.72,
-      this.materials.bracket,
-    );
-
-    upperArmTop.position.set(
-      sign * upperArmLength * 0.5,
-      0.22,
-      0,
-    );
-
-    shoulderServo.childRoot.add(upperArmTop);
-
-    const upperArmBottom = this.createBox(
-      upperArmLength,
-      0.14,
-      0.72,
-      this.materials.bracket,
-    );
-
-    upperArmBottom.position.set(
-      sign * upperArmLength * 0.5,
-      -0.54,
-      0,
-    );
-
-    shoulderServo.childRoot.add(upperArmBottom);
-
-    /*
-     * ID6 / ID14：
-     * 外壳固定在 ID7 带动的上臂末端。
-     */
-    const elbowServo = this.createServoActuator(
-      ids.elbow,
-      shoulderServo.childRoot,
-      {
-        side: sideKey,
-        axis: "y",
-        mountMode: "case-fixed",
-
-        position: v3(
-          sign * upperArmLength,
-          0,
-          0,
-        ),
-
-        caseOffset: v3(
-          sign * 0.10,
-          -0.52,
-          0,
-        ),
-
-        caseRotation: new THREE.Euler(
-          0,
-          0,
-          0,
-        ),
-      },
-    );
-
-    /*
-     * ID6 输出盘带动的前臂和手掌。
-     */
-    const forearmLength = 2.10;
-
-    const forearmTop = this.createBox(
-      forearmLength,
-      0.14,
-      0.68,
-      this.materials.bracket,
-    );
-
-    forearmTop.position.set(
-      sign * forearmLength * 0.5,
-      0.22,
-      0,
-    );
-
-    elbowServo.childRoot.add(forearmTop);
-
-    const forearmBottom = this.createBox(
-      forearmLength,
-      0.14,
-      0.68,
-      this.materials.bracket,
-    );
-
-    forearmBottom.position.set(
-      sign * forearmLength * 0.5,
-      -0.54,
-      0,
-    );
-
-    elbowServo.childRoot.add(forearmBottom);
-
-    const handRoot = this.createGroup(
-      `${side}HandRoot`,
-      elbowServo.childRoot,
+    const shoulderAnchor = this.createGroup(
+      `${side}ShoulderAnchor`,
+      rootServo.childRoot,
       v3(
-        sign * forearmLength,
+        sign * shoulderReach,
         0,
         0,
       ),
     );
 
-    const hand = this.createHandMesh(sideKey);
-    hand.rotation.z =
-      sign > 0 ? Math.PI / 2 : -Math.PI / 2;
+    this.registerMarker(
+      `${sideKey}Shoulder`,
+      shoulderAnchor,
+    );
 
-    handRoot.add(hand);
+    /*
+     * =========================================================
+     * ID7 / ID15
+     * 舵机外壳固定在 ID8/16 控制的肩部支架上。
+     *
+     * 输出轴是局部 Z 轴。
+     * 默认状态下，舵机和上臂向 -Y，也就是向下。
+     * =========================================================
+     */
 
-    this.robotParts[`${sideKey}Hand`] = hand;
+    const shoulderServo =
+      this.createServoActuator(
+        ids.shoulder,
+        shoulderAnchor,
+        {
+          side: sideKey,
+          axis: "z",
+          scale: 0.90,
+
+          /*
+           * 输出轴在 shoulderAnchor。
+           * 舵机外壳从轴心向下摆放。
+           */
+          caseOffset: v3(
+            0,
+            -0.61,
+            0,
+          ),
+
+          /*
+           * createServoCase 的长边默认沿 X。
+           * 转 90° 后，长边沿 Y，符合实机安装。
+           */
+          caseRotation: new THREE.Euler(
+            0,
+            0,
+            Math.PI / 2,
+          ),
+        },
+      );
+
+    /*
+     * 固定 ID7/15 舵机外壳的白色 U 型架。
+     * 这部分固定在 ID8/16 输出结构上，
+     * 不属于 ID7/15 的旋转输出。
+     */
+
+    const shoulderCaseBracket =
+      this.createUBracket(
+        shoulderServo.root,
+        {
+          width: 1.32,
+          height: 1.34,
+          depth: 0.84,
+          thickness: 0.13,
+          material:
+            this.materials.bracket,
+        },
+      );
+
+    shoulderCaseBracket.position.set(
+      0,
+      0.04,
+      0,
+    );
+
+    /*
+     * ID7/15 输出端控制的上臂。
+     *
+     * 关键：
+     * 上臂沿局部 -Y 向下，
+     * 不能再沿 X 横向建立。
+     */
+
+    this.createMechanicalLink(
+      shoulderServo.childRoot,
+      {
+        length: MODEL.upperArm,
+        width: 1.10,
+        depth: 0.78,
+        rail: 0.13,
+        coverMaterial:
+          this.materials.shellWhite,
+      },
+    );
+
+    /*
+     * =========================================================
+     * ID6 / ID14
+     * 舵机外壳固定在上臂末端。
+     *
+     * 输出轴与 ID7/15 平行，同样为局部 Z。
+     * =========================================================
+     */
+
+    const elbowAnchor = this.createGroup(
+      `${side}ElbowAnchor`,
+      shoulderServo.childRoot,
+      v3(
+        0,
+        -MODEL.upperArm,
+        0,
+      ),
+    );
+
+    this.registerMarker(
+      `${sideKey}Elbow`,
+      elbowAnchor,
+    );
+
+    const elbowServo =
+      this.createServoActuator(
+        ids.elbow,
+        elbowAnchor,
+        {
+          side: sideKey,
+          axis: "z",
+          scale: 0.88,
+
+          /*
+           * ID6/14 舵机外壳从肘轴向下，
+           * 安装在前臂根部附近。
+           */
+          caseOffset: v3(
+            0,
+            -0.60,
+            0,
+          ),
+
+          caseRotation: new THREE.Euler(
+            0,
+            0,
+            Math.PI / 2,
+          ),
+        },
+      );
+
+    /*
+     * 固定肘部舵机外壳的 U 型架。
+     * 它属于上臂，不跟随 ID6/14 输出转动。
+     */
+
+    const elbowCaseBracket =
+      this.createUBracket(
+        elbowServo.root,
+        {
+          width: 1.25,
+          height: 1.30,
+          depth: 0.80,
+          thickness: 0.13,
+          material:
+            this.materials.bracket,
+        },
+      );
+
+    elbowCaseBracket.position.set(
+      0,
+      0.04,
+      0,
+    );
+
+    /*
+     * ID6/14 输出端控制前臂。
+     * 前臂继续沿局部 -Y。
+     */
+
+    this.createMechanicalLink(
+      elbowServo.childRoot,
+      {
+        length: MODEL.forearm,
+        width: 1.00,
+        depth: 0.72,
+        rail: 0.12,
+        coverMaterial:
+          this.materials.shellWarm,
+      },
+    );
+
+    /*
+     * 手掌属于 ID6/14 的受控区块。
+     */
+
+    const handAnchor = this.createGroup(
+      `${side}HandAnchor`,
+      elbowServo.childRoot,
+      v3(
+        0,
+        -MODEL.forearm,
+        0,
+      ),
+    );
+
+    this.registerMarker(
+      `${sideKey}Hand`,
+      handAnchor,
+    );
+
+    const hand =
+      this.createHandMesh(sideKey);
+
+    /*
+     * createHandMesh 本身就是向 -Y 建立，
+     * 不要再旋转 90°。
+     */
+
+    handAnchor.add(hand);
+
+    this.robotParts[
+      `${sideKey}Hand`
+    ] = hand;
   }
 
   buildLeg(side, bodyRoot) {
@@ -1965,10 +2161,10 @@ export class RobotScene {
 
   clearRobotGroup() {
     while (
-      this.robotGroup.children.length > 0
+      this.proceduralGroup.children.length > 0
     ) {
-      this.robotGroup.remove(
-        this.robotGroup.children[0],
+      this.proceduralGroup.remove(
+        this.proceduralGroup.children[0],
       );
     }
 
@@ -1988,7 +2184,7 @@ export class RobotScene {
 
     const bodyRoot = this.createGroup(
       "bodyRoot",
-      this.robotGroup,
+      this.proceduralGroup,
       v3(
         0,
         MODEL.hipBaseY,
@@ -2027,6 +2223,167 @@ export class RobotScene {
     );
   }
 
+  loadGlbModel(url = GLB_MODEL_URL) {
+    this.glbLoading = true;
+    this.glbError = null;
+
+    const loader = new GLTFLoader();
+
+    loader.load(
+      url,
+      (gltf) => {
+        this.glbLoading = false;
+        this.bindGlbRig(gltf.scene);
+      },
+      undefined,
+      (error) => {
+        this.glbLoading = false;
+        this.glbReady = false;
+        this.glbError = error;
+        console.warn(
+          "GLB model unavailable, using procedural engineering model:",
+          error,
+        );
+        this.notifyModelModeChange();
+      },
+    );
+  }
+
+  bindGlbRig(gltfScene) {
+    while (this.glbGroup.children.length > 0) {
+      this.glbGroup.remove(this.glbGroup.children[0]);
+    }
+
+    this.glbActuators = {};
+    this.glbLabels = [];
+    this.glbFeet = { left: null, right: null };
+
+    const rigRoot =
+      gltfScene.getObjectByName("tonybot_root") ||
+      gltfScene;
+
+    gltfScene.scale.setScalar(GLB_MODEL_SCALE);
+
+    gltfScene.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
+
+    for (const [idStr, nodeName] of Object.entries(
+      GLB_SERVO_NODE_NAMES,
+    )) {
+      const id = Number(idStr);
+      const node = rigRoot.getObjectByName(nodeName);
+      const meta = SERVO_META[id];
+
+      if (!node || !meta) {
+        console.warn(
+          `GLB rig missing servo node: ID${id} (${nodeName})`,
+        );
+        continue;
+      }
+
+      const isRight =
+        meta.group === "r_arm" ||
+        meta.group === "r_leg";
+
+      const label = this.createLabelSprite(
+        `ID${id}`,
+        isRight ? "#ff9aa2" : "#8fd0ff",
+      );
+
+      label.scale.set(
+        1.82 / GLB_MODEL_SCALE,
+        0.76 / GLB_MODEL_SCALE,
+        1,
+      );
+
+      label.position.set(
+        isRight ? -0.055 : 0.055,
+        0.025,
+        0.05,
+      );
+
+      label.visible = this.showServoLabels;
+      node.add(label);
+      this.glbLabels.push(label);
+
+      this.glbActuators[id] = {
+        id,
+        node,
+        axis: meta.axis,
+        visualSign: meta.visualSign ?? 1,
+        label,
+      };
+    }
+
+    this.glbFeet.right =
+      rigRoot.getObjectByName("mesh_r_foot") || null;
+    this.glbFeet.left =
+      rigRoot.getObjectByName("mesh_l_foot") || null;
+
+    this.glbGroup.add(gltfScene);
+    this.glbReady =
+      Object.keys(this.glbActuators).length === 16;
+
+    if (this.glbReady) {
+      this.setModelMode("glb");
+    } else {
+      console.warn(
+        `GLB rig incomplete (${Object.keys(this.glbActuators).length}/16 servos), keeping procedural model.`,
+      );
+      this.notifyModelModeChange();
+    }
+  }
+
+  getModelState() {
+    return {
+      mode: this.modelMode,
+      glbReady: this.glbReady,
+      glbLoading: this.glbLoading,
+      glbError: this.glbError,
+    };
+  }
+
+  notifyModelModeChange() {
+    if (typeof this.onModelModeChange === "function") {
+      this.onModelModeChange(this.getModelState());
+    }
+  }
+
+  setModelMode(mode) {
+    const nextMode =
+      mode === "glb" && this.glbReady
+        ? "glb"
+        : "procedural";
+
+    this.modelMode = nextMode;
+    this.glbGroup.visible = nextMode === "glb";
+    this.proceduralGroup.visible =
+      nextMode !== "glb";
+
+    if (this.lastPose) {
+      this.setPose(this.lastPose);
+    }
+
+    this.notifyModelModeChange();
+    return this.modelMode;
+  }
+
+  toggleModelMode() {
+    if (!this.glbReady) {
+      return this.modelMode;
+    }
+
+    return this.setModelMode(
+      this.modelMode === "glb"
+        ? "procedural"
+        : "glb",
+    );
+  }
+
   getMeshWorldMinY(object3d) {
     if (!object3d) {
       return 0;
@@ -2041,12 +2398,10 @@ export class RobotScene {
   }
 
   setPose(pose) {
+    this.lastPose = [...pose];
+
     const angles =
       poseToJointAngles(pose);
-
-    // ID8 / ID16 are continuous-rotation servos: map 0–1000 → 360° centered at neutral
-    angles.l_shoulder_pitch = ((pose[7] - 724) / 500) * Math.PI;
-    angles.r_shoulder_pitch = ((pose[15] - 275) / 500) * Math.PI;
 
     for (
       const [jointName, servoId]
@@ -2070,14 +2425,27 @@ export class RobotScene {
       true,
     );
 
-    const minFootY = Math.min(
-      this.getMeshWorldMinY(
-        this.robotParts.rFootBox,
-      ),
-      this.getMeshWorldMinY(
-        this.robotParts.lFootBox,
-      ),
-    );
+    let minFootY = 0;
+
+    if (this.modelMode === "glb" && this.glbReady) {
+      if (this.glbFeet.right && this.glbFeet.left) {
+        minFootY = Math.min(
+          this.getMeshWorldMinY(this.glbFeet.right),
+          this.getMeshWorldMinY(this.glbFeet.left),
+        );
+      } else {
+        minFootY = this.getMeshWorldMinY(this.glbGroup);
+      }
+    } else {
+      minFootY = Math.min(
+        this.getMeshWorldMinY(
+          this.robotParts.rFootBox,
+        ),
+        this.getMeshWorldMinY(
+          this.robotParts.lFootBox,
+        ),
+      );
+    }
 
     this.robotGroup.position.y =
       -minFootY + 0.02;
@@ -2108,6 +2476,10 @@ export class RobotScene {
         actuator.label.visible =
           this.showServoLabels;
       }
+    });
+
+    this.glbLabels.forEach((label) => {
+      label.visible = this.showServoLabels;
     });
 
     return this.showServoLabels;

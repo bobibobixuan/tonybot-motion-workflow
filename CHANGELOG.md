@@ -1,5 +1,100 @@
 # Changelog
 
+## 0.7.14 - 2026-12-04
+
+### Added
+
+- **写实 3D 刚体模型接入**：新增 `simulator/assets/tonybot_rigged.glb`（3.44 MB，77,526 三角面，含完整 16 路 `servo_01`–`servo_16` FK 枢轴层级与 15 个独立刚体分件）。
+- **模型模式一键切换**：`simulator/js/robot-scene.js` 通过 `GLTFLoader` 加载写实 GLB 模型并默认展示，同时保留原有程序化工程舵机结构模型；顶部工具栏新增「🤖 写实模型 / 🔧 工程结构」切换按钮（同步更新中英文 i18n），支持双模式共享 16 路实时姿态驱动、舵机标签显隐与双脚贴地计算。
+- `simulator/start-simulator.ps1` 的回退静态服务补充 `.glb` 的 `model/gltf-binary` MIME 类型映射。
+
+### Verified
+
+- `node --check simulator/js/*.js` 语法检查全部通过。
+- `data/servo-map.json`、`simulator/i18n/zh-CN.json`、`simulator/i18n/en-US.json` JSON 校验通过。
+- 校验 `simulator/assets/tonybot_rigged.glb` 完整包含全部 16 路 `servo_XX_*` 枢轴节点与左右脚掌网格，且所有枢轴节点无初始旋转/非均匀缩放。
+
+## 0.7.13 - 2026-11-05
+
+### Added
+
+- **173号舞狮少年**：新增醒狮/舞狮主题 60 秒完整展示编舞。严格按用户给定的核心顺序编排：49号原地踏步 → 举手(9号挥手) → 27号伸右手 → 50号扭腰 → 21号循环前进 → 51号左侧踢 → 17号大鹏展翅 → 62号捶胸 → 19号快速立正 → 234巡场段落(23号左转+24号右转) → 60号下蹲拳 → 10号鞠躬。
+- 采用传统醒狮“起鼓起势、擎头探爪、摇尾抖毛、踏桩出巡、武术飞踢、狮王展威、咆哮捶胸、急刹立桩、狮转乾坤、伏狮扑青、祥瑞谢幕”的完整程式拓展节奏，共 171 帧，总时长 58,500 ms（约 59 秒）。
+- 生成配套工程产物：`python-toolkit/编舞/173号舞狮少年.json`、`.report.json`、`.timeline.html` 和 `python-toolkit/动作/173号舞狮少年.rob`。
+
+### Fixed
+
+- 修复 `tools/python/rob_safety.py` 和 `python-toolkit/rob_safety.py` 中 `--actions-dir` 参数对 Windows 绝对路径硬编码的问题，默认使用 `None` 自动回退至目标文件所在目录，提升跨平台兼容性。
+
+### Verified
+
+- `python-toolkit/dance_workflow.py build` 成功编译生成 `173号舞狮少年.rob`，171 帧，58500 ms，violations=0。
+- `tools/python/rob_safety.py` 独立安全审计通过：reference_files=89, reference_frames=3187, target_max_l1=3302, violations=0。
+- 4 个官方 EYPT 密文样本往返无损一致。
+
+## 0.7.12 - 2026-06-20
+
+### Added
+
+- **199号军礼_3s**：基于 `军礼_原创.rob`（action-199，5帧880ms）等比例拉伸至 3000ms 的慢速版军礼。pose 完全一致，duration 缩放为 682+409+511+545+853=3000ms。
+- **172号军歌霹雳敬礼舞_慢速军礼**：将 172 号舞蹈中三段嵌入的军礼（帧 2-6、40-44、144-148）均替换为 3s 慢速版，其余帧不变。总时长 52770→59130ms。
+- 生成 `python-toolkit/动作/199号军礼_3s.rob`、`python-toolkit/动作/172号军歌霹雳敬礼舞_慢速军礼.rob` 和 `tools/python/编舞/199号军礼_3s.json`。
+
+### Verified
+
+- `rob_safety.py` 审计 199号军礼_3s：violations=0, target_max_l1=724
+- `rob_safety.py` 审计 172号军歌霹雳敬礼舞_慢速军礼：violations=0, target_max_l1=3421
+
+## 0.7.11 - 2026-06-20
+
+### Added
+
+- **172号军歌霹雳敬礼舞**：新增军歌主题展示编舞，使用 `军礼_原创.rob` 作为开场、中段 freeze 和结尾收束；主体复用短拍踏步、街舞片段、左右勾拳组合、咏春拳、下蹲拳、俯卧撑短句、仰卧起坐短句和捶胸强调，形成“军礼定题 + 霹雳舞卡点 + 军歌强拍”的结构。
+- 生成配套产物：`python-toolkit/编舞/172号军歌霹雳敬礼舞.json`、`.report.json`、`.timeline.html` 和 `python-toolkit/动作/172号军歌霹雳敬礼舞.rob`。
+
+### Verified
+
+- `python-toolkit/dance_workflow.py build`：154 帧，总时长 52770 ms，violations=0。
+- `python-toolkit/rob_safety.py` 独立审计：reference_files=87, reference_frames=3028, target_max_l1=3421, violations=0。
+
+## 0.7.10 - 2026-06-15
+
+### Changed
+
+- **171号军体拳机械方阵 — 基于官方动作模式重写**：`171号军体拳机械方阵.rob` 在深度解析14个官方动作的关节模式后完全重写。关键发现：镜像对中性值不同且方向相反（j2↑/j10↓同时=双膝弯曲，j7↓/j15↑=出拳前伸）；出拳为全身协调动作（髋旋转+膝弯+踝补偿）；踢腿主要靠髋部yaw/roll舵机。每式配有mid-state准备帧满足语义安全要求。
+- **gen_custom_171.py 重写**：定义17个基于官方模式的姿态常量，每式包含准备帧→动作帧序列→收回，机械snap风格但遵守完整的安全约束。
+
+### Verified
+
+- `rob_safety.py` 审计：violations=0, target_max_l1=1413
+- 所有17个姿态均在 joint_min/max 包络内
+- `python -m py_compile tools/python/gen_custom_171.py rob_compose.py rob_safety.py rob_reverse.py` 通过
+
+## 0.7.9 - 2026-06-14
+
+### Changed
+
+- **171号军体拳机械方阵 — 简易8式纯自定义重写**：`171号军体拳机械方阵.rob` 完全按简易8式机器人军体拳规格重写。60帧纯手写，机械卡顿风格：每招终点定格500ms、手脚全直线移动、躯干整块转动不扭腰甩肩。覆盖预备姿势、弓步冲拳、穿喉弹踢、马步横打、内拨下勾、交错侧踹、虚步砍肋、弹裆顶肘、仆步撩掌和收势。
+- **gen_custom_171.py 重写**：改为从自定义姿态常量生成机械风格帧序列，snap 式切换（无平滑插值），适合展示机器人硬直动作质感。
+
+### Verified
+
+- `rob_safety.py` 审计：violations=0, target_max_l1=1049
+- `python -m py_compile tools/python/gen_custom_171.py rob_compose.py rob_safety.py rob_reverse.py` 全部通过
+
+## 0.7.8 - 2026-06-14
+
+### Changed
+
+- **171号军体拳机械方阵纯自定义重写**：`171号军体拳机械方阵.rob` 完全改用自定义手写帧生成，不再依赖任何官方动作段。通过 `tools/python/gen_custom_171.py` 从语义锚点插值生成全部 177 帧、16 个编舞段，覆盖立正、点头、踏步、左右拳组、勾拳组合、咏春快打、下蹲拳、侧踢、交替拳、口号展臂、定格和鞠躬收尾。
+- **自定义帧生成工具**：新增 `tools/python/gen_custom_171.py`，可完全从 `SEMANTIC_ANCHORS` 和 safety envelope 约束生成手写 .rob 动作文件。
+
+### Verified
+
+- `rob_safety.py` 审计 `171号军体拳机械方阵.rob`：violations=0, target_max_l1=1258
+- `rob_compose.py` 编译自定义帧 JSON spec 生成 .rob：177 帧，全 16 段边界均为 ok 级别
+- `python -m py_compile tools/python/gen_custom_171.py` 语法检查通过
+
 ## 0.7.7 - 2026-06-14
 
 ### Changed

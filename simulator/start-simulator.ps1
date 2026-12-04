@@ -1,4 +1,4 @@
-param(
+﻿param(
   [int]$Port = 8123,
   [switch]$NoBrowser,
   [int]$AutoStopAfterSec = 0
@@ -20,6 +20,7 @@ function Get-ContentType {
     ".jpg" { return "image/jpeg" }
     ".jpeg" { return "image/jpeg" }
     ".rob" { return "application/octet-stream" }
+    ".glb" { return "model/gltf-binary" }
     default { return "application/octet-stream" }
   }
 }

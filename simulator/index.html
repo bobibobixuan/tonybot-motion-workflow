@@ -685,6 +685,7 @@
     </select>
     <button id="btn-copy-pose" data-i18n-title="btn_copy_pose"><span data-i18n="btn_copy_pose"></span></button>
     <button id="btn-load-rob"><span data-i18n="btn_load_rob"></span></button>
+    <button id="btn-toggle-model" data-i18n-title="btn_toggle_model"><span data-i18n="model_mode_procedural">🔧 工程结构</span></button>
     <button id="btn-reset-view" data-i18n-title="btn_reset_view">🔄</button>
     <button id="btn-toggle-grid" class="active" data-i18n-title="btn_toggle_grid">📐</button>
     <button id="btn-toggle-servo-labels" class="active" data-i18n-title="btn_toggle_labels">🏷️</button>
@@ -778,7 +779,7 @@
   <input type="file" id="file-input" accept=".rob" style="display:none">
 
   <script>
-    window._i18nData = { "title": "Tonybot 动作模拟器", "subtitle": "仅做骨骼姿态预览，不输出平衡/安全结论", "btn_copy_pose": "📋 复制 Pose", "btn_load_rob": "📂 加载 .rob", "btn_reset_view": "🔄 重置视角", "btn_toggle_grid": "📐 切换网格", "btn_toggle_labels": "🏷️ 切换标签", "panel_header": "关节滑块 / 逐路校对 (0–1000)", "timeline_no_data": "未加载", "timeline_speed": "速度:", "overlay_loaded": "已加载", "overlay_load_fail": "加载失败", "overlay_pose_copied": "Pose 已复制", "overlay_frames": "帧", "action_library": "📋 动作库...", "jump_warning_prefix": "⚠ 帧跳变提示（仅展示舵机值突变，非安全结论）:", "jump_warning_more": "共 {count} 处跳变", "jump_entry": "帧{from}→{to}: {ids}", "frame_summary": "共 {total} 帧 · {elapsed} / {totalTime}", "frame_info": "帧 {current}/{total} · {duration}ms", "group_r_arm": "右臂", "group_l_arm": "左臂", "group_r_leg": "右腿", "group_l_leg": "左腿", "preset_lizheng": "立正", "preset_junli": "军礼", "preset_zhanbi": "展臂", "preset_chuixiong": "捶胸", "preset_zhengbu": "正步", "preset_shenshou": "伸手", "preset_dapeng": "大鹏展翅", "preset_back10": "后退10帧", "console_ready": "Tonybot 动作模拟器 已就绪", "console_drop_hint": "拖拽 .rob 文件到视口即可加载", "console_keyboard": "空格键 播放/暂停 | ← → 逐帧 | R 重置姿态", "console_copy_hint": "复制 Pose 按钮可复制当前 16 舵机值", "console_mouse": "鼠标拖动旋转 | 滚轮缩放 | 右键平移" };
+    window._i18nData = { "title": "Tonybot 动作模拟器", "subtitle": "仅做骨骼姿态预览，不输出平衡/安全结论", "btn_copy_pose": "📋 复制 Pose", "btn_load_rob": "📂 加载 .rob", "btn_toggle_model": "切换 3D 模型（写实 / 工程结构）", "model_mode_glb": "🤖 写实模型", "model_mode_procedural": "🔧 工程结构", "model_mode_loading": "⏳ 加载模型...", "model_mode_unavailable": "写实模型未加载（请用本地服务打开）", "btn_reset_view": "🔄 重置视角", "btn_toggle_grid": "📐 切换网格", "btn_toggle_labels": "🏷️ 切换标签", "panel_header": "关节滑块 / 逐路校对 (0–1000)", "timeline_no_data": "未加载", "timeline_speed": "速度:", "overlay_loaded": "已加载", "overlay_load_fail": "加载失败", "overlay_pose_copied": "Pose 已复制", "overlay_frames": "帧", "action_library": "📋 动作库...", "jump_warning_prefix": "⚠ 帧跳变提示（仅展示舵机值突变，非安全结论）:", "jump_warning_more": "共 {count} 处跳变", "jump_entry": "帧{from}→{to}: {ids}", "frame_summary": "共 {total} 帧 · {elapsed} / {totalTime}", "frame_info": "帧 {current}/{total} · {duration}ms", "group_r_arm": "右臂", "group_l_arm": "左臂", "group_r_leg": "右腿", "group_l_leg": "左腿", "preset_lizheng": "立正", "preset_junli": "军礼", "preset_zhanbi": "展臂", "preset_chuixiong": "捶胸", "preset_zhengbu": "正步", "preset_shenshou": "伸手", "preset_dapeng": "大鹏展翅", "preset_back10": "后退10帧", "console_ready": "Tonybot 动作模拟器 已就绪", "console_drop_hint": "拖拽 .rob 文件到视口即可加载", "console_keyboard": "空格键 播放/暂停 | ← → 逐帧 | R 重置姿态", "console_copy_hint": "复制 Pose 按钮可复制当前 16 舵机值", "console_mouse": "鼠标拖动旋转 | 滚轮缩放 | 右键平移" };
     window._i18nLang = "zh-CN";
   </script>
 

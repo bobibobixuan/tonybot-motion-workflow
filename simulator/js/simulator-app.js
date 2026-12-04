@@ -51,6 +51,7 @@ export class SimulatorApp {
       fileInput: document.getElementById("file-input"),
       btnCopyPose: document.getElementById("btn-copy-pose"),
       btnLoadRob: document.getElementById("btn-load-rob"),
+      btnToggleModel: document.getElementById("btn-toggle-model"),
       btnResetView: document.getElementById("btn-reset-view"),
       btnToggleGrid: document.getElementById("btn-toggle-grid"),
       btnToggleServoLabels: document.getElementById("btn-toggle-servo-labels"),
@@ -324,9 +325,46 @@ export class SimulatorApp {
       this.elements.btnToggleServoLabels.classList.toggle("active", this.scene.toggleServoLabels());
     });
 
+    if (this.elements.btnToggleModel) {
+      this.elements.btnToggleModel.addEventListener("click", () => {
+        const state = this.scene.getModelState();
+        if (!state.glbReady) {
+          this.showOverlay(this.t("model_mode_unavailable"), 2500);
+          return;
+        }
+        const nextMode = this.scene.toggleModelMode();
+        this.showOverlay(
+          nextMode === "glb"
+            ? this.t("model_mode_glb")
+            : this.t("model_mode_procedural"),
+          1600,
+        );
+      });
+    }
+
+    this.scene.onModelModeChange = (state) => this.syncModelModeButton(state);
+    this.syncModelModeButton(this.scene.getModelState());
+
     window.addEventListener("keydown", (event) => this.handleKeydown(event));
     this.elements.viewport.addEventListener("dragover", (event) => event.preventDefault());
     this.elements.viewport.addEventListener("drop", (event) => this.handleFileDrop(event));
+  }
+
+  syncModelModeButton(state) {
+    const button = this.elements.btnToggleModel;
+    if (!button || !state) return;
+
+    if (state.glbLoading) {
+      button.textContent = this.t("model_mode_loading");
+      button.classList.remove("active");
+      return;
+    }
+
+    const isGlb = state.mode === "glb" && state.glbReady;
+    button.textContent = isGlb
+      ? this.t("model_mode_glb")
+      : this.t("model_mode_procedural");
+    button.classList.toggle("active", isGlb);
   }
 
   async initActionLibrary() {
