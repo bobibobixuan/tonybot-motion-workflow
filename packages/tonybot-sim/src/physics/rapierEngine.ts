@@ -112,8 +112,17 @@ function vec3From(value: Vec3): RAPIER.Vector {
 }
 
 function mergeConfig(config?: Partial<PhysicsConfig>): PhysicsConfig {
-  if (!config) return DEFAULT_PHYSICS_CONFIG;
-  return { ...DEFAULT_PHYSICS_CONFIG, ...config };
+  // Never hand out the module-level default: `updateConfig` mutates the
+  // instance config in place, and a shared reference would let one engine's
+  // hot-tuning silently change every later engine in the process.
+  const base = structuredClone(DEFAULT_PHYSICS_CONFIG);
+  if (!config) return base;
+  return {
+    ...base,
+    ...config,
+    ground: { ...base.ground, ...config.ground },
+    fallDetection: { ...base.fallDetection, ...config.fallDetection },
+  };
 }
 
 export class TonybotPhysicsEngine {
@@ -184,7 +193,10 @@ export class TonybotPhysicsEngine {
     for (const def of this.config.bodies) {
       const [hx, hy, hz] = def.collider.halfExtents;
       const center = def.collider.center;
+      // The real CoM may differ from the visual/collision AABB center.
+      const com = def.comOffset ?? center;
       const mass = def.massKg;
+      // Box inertia about its own center (Rapier expects inertia at the CoM).
       const inertia: Vec3 = [
         (mass * (hy * hy + hz * hz)) / 3,
         (mass * (hx * hx + hz * hz)) / 3,
@@ -194,7 +206,7 @@ export class TonybotPhysicsEngine {
         .setTranslation(def.initialPosition[0], def.initialPosition[1], def.initialPosition[2])
         .setAdditionalMassProperties(
           mass,
-          vec3From(center),
+          vec3From(com),
           vec3From(inertia),
           { x: 0, y: 0, z: 0, w: 1 },
         )
@@ -397,6 +409,7 @@ export class TonybotPhysicsEngine {
         quaternion: t.quaternion,
         colliderCenter: record.def.collider.center,
         colliderHalfExtents: record.def.collider.halfExtents,
+        comOffset: record.def.comOffset,
       };
     });
 
@@ -412,9 +425,11 @@ export class TonybotPhysicsEngine {
     const tiltDeg = (Math.acos(clamp(up[1])) * 180) / Math.PI;
     const pitchDeg = (Math.asin(clamp(-forward[1])) * 180) / Math.PI;
     const rollDeg = (Math.asin(clamp(right[1])) * 180) / Math.PI;
-    const centerOffset = torsoRecord ? torsoRecord.def.collider.center : [0, 0, 0] as Vec3;
-    const comOffset = quat.rotate(torso.quaternion, centerOffset);
-    const torsoHeightMeters = torso.position[1] + comOffset[1];
+    const localCom = torsoRecord
+      ? (torsoRecord.def.comOffset ?? torsoRecord.def.collider.center)
+      : [0, 0, 0] as Vec3;
+    const worldComOffset = quat.rotate(torso.quaternion, localCom);
+    const torsoHeightMeters = torso.position[1] + worldComOffset[1];
 
     const joints: JointTelemetry[] = this.joints.map((record) => {
       const a = byId.get(record.def.bodyA);

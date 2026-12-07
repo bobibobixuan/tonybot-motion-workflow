@@ -1,6 +1,6 @@
 # @avorenq/tonybot-sim
 
-Tonybot 的纯 TypeScript 仿真库：Rapier3D 刚体物理、CoM/支撑面准静态分析、`.rob` 动作解析、时间轴播放器，以及不耦合任何前端框架的 Three.js 统一渲染场景。
+Tonybot 的纯 TypeScript 仿真库：Rapier3D **自由刚体**物理（真实质量/质心、重力、脚底摩擦与 16 路 PD 舵机，允许单脚/双脚真实离地与重新着地）、CoM/支撑面准静态分析、`.rob` 动作解析、时间轴播放器，以及不耦合任何前端框架的 Three.js 统一渲染场景。脚底没有磁铁、焊接或“上帝扶正弹簧”；倾倒完全由真实动力学决定。
 
 > 物理与稳定度结果仅供仿真参考，**不是实机安全认证**。
 
@@ -33,8 +33,10 @@ const scene = new TonybotScene(viewport, {
   mode: 'fk',                 // 'fk' | 'physics'
   visualScale: 15.0,
   showPhysicsOverlay: true,
-  onTelemetry: (telemetry) => console.log(telemetry?.torsoTiltDeg),
+  fkGroundAlign: 'support-foot', // 'support-foot'（默认）| 'torso-locked'
+  onTelemetry: (telemetry) => console.log(telemetry?.feetGrounded), // 双脚/单脚/腾空
 });
+scene.setFkGroundAlign('support-foot'); // FK 支撑脚平贴，躯干自然呈现鞠躬/侧倾
 scene.setPose(STAND_POSE);
 scene.setMode('physics');      // 延迟创建 Rapier 引擎，按当前目标姿态初始化
 scene.applyTorsoImpulse([0, 0, 1.5]);
@@ -65,6 +67,12 @@ const pose = timeline.update(1 / 60);
 2. 用「前推测试 / 侧推测试」观察 HUD 中的倾角、CoM、稳定裕度与左右脚接地状态。
 3. 点击「导出当前 physics.json」下载当前配置，覆盖 `data/physics.json` 后运行 `pnpm test` 回归。
 4. `contactsGround: false` 的碰撞体（两个 `hip_yaw_carrier`）不参与任何接触，避免倒地时干扰躯干/大腿着地。
+5. 每个刚体可独立配置 `comOffset`（局部米制，缺省回退 `collider.center`）。碰撞几何仍严格贴合 GLB mesh AABB，但真实质心可以独立偏移：空心头壳 + 胸腔中后下部锂电池使 `torso` 的质心比几何中心更低、更靠后。当前标定整机约 `1.86 kg`、立正合成 CoM 约 `17 cm`。
+6. 腿部/踝部 PD 以 LX-16A 真实力矩（约 1.5–1.7 N·m）为参考，并留有仿真安全裕度；`maxForce` 不是实机力矩额定值。
+
+### 官方动作物理回归
+
+`tests/physics.test.ts` 直接读取 `data/official-actions/actions/` 的真实 JSON，覆盖 `0` 立正、`104` 校准、`10` 鞠躬、`1` 前进、`11` 左侧滑、`51` 左侧踢、`152` 小苹果前 3 秒，以及外力强推倒地与向上冲量离地落回。没有焊接约束，`applyTorsoImpulse` 仍然能真实推倒机器人。
 
 ## 从 GLB 重新生成几何
 
@@ -81,7 +89,7 @@ pnpm test && pnpm typecheck
 ## 验证
 
 ```bash
-pnpm test        # 24 个用例（含 3 个新增物理用例）
+pnpm test        # 37 个用例（含官方动作物理回归与 FK 支撑脚对齐）
 pnpm typecheck
 pnpm build:lib   # 纯库产物，externalize three / rapier，不含 workbench
 pnpm build       # 可预览工作台静态构建

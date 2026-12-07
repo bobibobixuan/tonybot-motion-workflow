@@ -63,12 +63,23 @@ describe('servo layout and pose contract', () => {
     expect(DEFAULT_PHYSICS_CONFIG.gravity).toEqual([0, -9.81, 0]);
     expect(DEFAULT_PHYSICS_CONFIG.substepsPerFrame).toBe(4);
     const totalMass = DEFAULT_PHYSICS_CONFIG.bodies.reduce((s, b) => s + b.massKg, 0);
-    expect(totalMass).toBeCloseTo(1.94, 6);
+    expect(totalMass).toBeCloseTo(1.86, 6);
     const foot = DEFAULT_PHYSICS_CONFIG.bodies.find((b) => b.id === 'r_foot');
     expect(foot?.collider.friction).toBe(0.95);
     expect(foot?.collider.restitution).toBe(0.02);
     expect(foot!.initialPosition[1] + foot!.collider.center[1] - foot!.collider.halfExtents[1])
       .toBeCloseTo(0, 5);
+  });
+
+  it('keeps both feet flat (< 3 deg) on straight-leg calibration pose 104 (ankle sign regression)', () => {
+    // Official action 104 (校准): straight-leg standing pose where hip_pitch + knee + ankle must cancel out.
+    const calPose = [500, 500, 303, 500, 500, 575, 800, 724, 500, 500, 697, 500, 500, 425, 200, 275];
+    const angles = poseToJointAngles(calPose);
+    const vis = (j: keyof typeof VISUAL_SIGN_BY_JOINT) => (angles[j] * VISUAL_SIGN_BY_JOINT[j] * 180) / Math.PI;
+    const rFootPitchDeg = vis('r_hip_pitch') + vis('r_knee') + vis('r_ankle');
+    const lFootPitchDeg = vis('l_hip_pitch') + vis('l_knee') + vis('l_ankle');
+    expect(Math.abs(rFootPitchDeg)).toBeLessThan(3);
+    expect(Math.abs(lFootPitchDeg)).toBeLessThan(3);
   });
 });
 

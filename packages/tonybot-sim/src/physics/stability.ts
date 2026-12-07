@@ -15,6 +15,8 @@ export interface StabilityBodyState {
   /** Collider center relative to the body frame origin. */
   colliderCenter: Vec3;
   colliderHalfExtents: Vec3;
+  /** Real center of mass; falls back to `colliderCenter` when omitted. */
+  comOffset?: Vec3;
 }
 
 function rotateVector(q: Quat, v: Vec3): Vec3 {
@@ -39,14 +41,14 @@ export function worldPoint(body: StabilityBodyState, localPoint: Vec3): Vec3 {
   ];
 }
 
-/** Mass-weighted 3D center of mass, using each collider center as its CoM. */
+/** Mass-weighted 3D center of mass, honoring each body's real `comOffset`. */
 export function computeCenterOfMass(bodies: readonly StabilityBodyState[]): {
   com: Vec3;
   totalMassKg: number;
 } {
   let mx = 0, my = 0, mz = 0, total = 0;
   for (const body of bodies) {
-    const p = worldPoint(body, body.colliderCenter);
+    const p = worldPoint(body, body.comOffset ?? body.colliderCenter);
     mx += body.massKg * p[0];
     my += body.massKg * p[1];
     mz += body.massKg * p[2];

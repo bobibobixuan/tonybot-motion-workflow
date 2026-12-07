@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { STAND_POSE } from '../src/config.ts';
 import { TonybotPhysicsEngine } from '../src/physics/rapierEngine.ts';
@@ -33,6 +35,9 @@ describe('Rapier3D WASM physics (real headless simulation)', () => {
       expect(telemetry.torsoTiltDeg).toBeLessThan(8);
       expect(telemetry.fallen).toBe(false);
       expect(telemetry.stability.comGround[1]).toBeLessThan(0.1);
+      // Calibrated torso comOffset (low + rear) keeps the composite CoM near
+      // 17 cm instead of the old head-heavy 20 cm.
+      expect(telemetry.stability.com[1]).toBeLessThan(0.18);
       expect(signedDistanceToPolygon(
         telemetry.stability.comGround,
         telemetry.stability.supportPolygon,
@@ -197,5 +202,225 @@ describe('Rapier3D WASM physics (real headless simulation)', () => {
     } finally {
       engine.dispose();
     }
+  });
+});
+
+/* ------------------------------------------------------------------------- *
+ * Real official-action physical regression suite.
+ *
+ * Frames are read verbatim from the repository's authoritative JSON files —
+ * no hand-tuned pose copies — and fed to the same 16 position-controlled
+ * servos with gravity, real mass/CoM distribution and foot friction only.
+ * ------------------------------------------------------------------------- */
+const OFFICIAL_ACTIONS_DIR = path.resolve(
+  import.meta.dirname,
+  '../../../data/official-actions/actions',
+);
+
+interface OfficialAction {
+  name: string;
+  frames: { duration: number; pose: Pose }[];
+}
+
+function loadOfficialAction(id: number): OfficialAction {
+  const file = fs.readdirSync(OFFICIAL_ACTIONS_DIR)
+    .find((name) => new RegExp(`^action-${id}-`).test(name));
+  if (!file) throw new Error(`Missing official action ${id}`);
+  const json = JSON.parse(fs.readFileSync(path.join(OFFICIAL_ACTIONS_DIR, file), 'utf8')) as {
+    name: string;
+    frames: { duration: number; pose: number[] }[];
+  };
+  return {
+    name: json.name,
+    frames: json.frames.map((frame) => ({ duration: frame.duration, pose: frame.pose })),
+  };
+}
+
+interface ActionMetrics {
+  maxTiltDeg: number;
+  maxPitchDeg: number;
+  minPitchDeg: number;
+  endTiltDeg: number;
+  endPitchDeg: number;
+  minFeet: number;
+  maxFeet: number;
+  endFeet: number;
+  everFallen: boolean;
+  endFallen: boolean;
+  /** Peak planar excursion of the torso from its initial position (meters). */
+  maxHorizontalDisplacementMeters: number;
+  endHorizontalDisplacementMeters: number;
+}
+
+function playAction(
+  engine: TonybotPhysicsEngine,
+  frames: readonly { duration: number; pose: Pose }[],
+  limitSeconds: number,
+): ActionMetrics {
+  const start = engine.getBodyTransforms().find((t) => t.id === 'torso')!.position;
+  const metrics: ActionMetrics = {
+    maxTiltDeg: 0,
+    maxPitchDeg: -Infinity,
+    minPitchDeg: Infinity,
+    endTiltDeg: 0,
+    endPitchDeg: 0,
+    minFeet: 2,
+    maxFeet: 0,
+    endFeet: 0,
+    everFallen: false,
+    endFallen: false,
+    maxHorizontalDisplacementMeters: 0,
+    endHorizontalDisplacementMeters: 0,
+  };
+  let elapsed = 0;
+  for (const frame of frames) {
+    engine.setTargetPose(frame.pose);
+    const steps = Math.ceil(frame.duration / 1000 / FIXED_DT);
+    for (let i = 0; i < steps && elapsed < limitSeconds; i++, elapsed += FIXED_DT) {
+      const telemetry = engine.step(FIXED_DT);
+      metrics.maxTiltDeg = Math.max(metrics.maxTiltDeg, telemetry.torsoTiltDeg);
+      metrics.maxPitchDeg = Math.max(metrics.maxPitchDeg, telemetry.torsoPitchDeg);
+      metrics.minPitchDeg = Math.min(metrics.minPitchDeg, telemetry.torsoPitchDeg);
+      metrics.endTiltDeg = telemetry.torsoTiltDeg;
+      metrics.endPitchDeg = telemetry.torsoPitchDeg;
+      metrics.minFeet = Math.min(metrics.minFeet, telemetry.feetGrounded.length);
+      metrics.maxFeet = Math.max(metrics.maxFeet, telemetry.feetGrounded.length);
+      metrics.endFeet = telemetry.feetGrounded.length;
+      metrics.everFallen ||= telemetry.fallen;
+      metrics.endFallen = telemetry.fallen;
+      const torso = engine.getBodyTransforms().find((t) => t.id === 'torso')!.position;
+      const displacement = Math.hypot(torso[0] - start[0], torso[2] - start[2]);
+      metrics.maxHorizontalDisplacementMeters = Math.max(
+        metrics.maxHorizontalDisplacementMeters, displacement,
+      );
+      metrics.endHorizontalDisplacementMeters = displacement;
+    }
+    if (elapsed >= limitSeconds) break;
+  }
+  return metrics;
+}
+
+async function withSettledEngine(
+  run: (engine: TonybotPhysicsEngine) => void | Promise<void>,
+): Promise<void> {
+  const engine = await TonybotPhysicsEngine.create();
+  try {
+    engine.setTargetPose(STAND_POSE);
+    simulate(engine, 0.5);
+    await run(engine);
+  } finally {
+    engine.dispose();
+  }
+}
+
+describe('official actions — real physics regression', () => {
+  it('0号立正: 3 s upright, both feet grounded, max tilt < 6°', async () => {
+    const action = loadOfficialAction(0);
+    await withSettledEngine((engine) => {
+      const metrics = playAction(engine, action.frames, 3);
+      expectFinite(engine, action.name);
+      expect(metrics.endFallen).toBe(false);
+      expect(metrics.everFallen).toBe(false);
+      expect(metrics.endFeet).toBe(2);
+      expect(metrics.maxTiltDeg).toBeLessThan(6);
+    });
+  });
+
+  it('104号校准: 2 s upright, both feet grounded, max tilt < 8°', async () => {
+    const action = loadOfficialAction(104);
+    await withSettledEngine((engine) => {
+      const metrics = playAction(engine, action.frames, 2);
+      expectFinite(engine, action.name);
+      expect(metrics.endFallen).toBe(false);
+      expect(metrics.everFallen).toBe(false);
+      expect(metrics.endFeet).toBe(2);
+      expect(metrics.maxTiltDeg).toBeLessThan(8);
+    });
+  });
+
+  it('10号鞠躬: full 4 s real bow (> 12° pitch), never topples, returns upright', async () => {
+    const action = loadOfficialAction(10);
+    await withSettledEngine((engine) => {
+      const metrics = playAction(engine, action.frames, 4.0);
+      expectFinite(engine, action.name);
+      // The deepest frames (f3/f4) pitch the torso far forward under real
+      // gravity; a head-heavy CoM used to topple the robot at this point.
+      expect(metrics.maxPitchDeg).toBeGreaterThan(12);
+      expect(metrics.everFallen).toBe(false);
+      expect(metrics.endFallen).toBe(false);
+      expect(metrics.endFeet).toBe(2);
+      expect(metrics.endTiltDeg).toBeLessThan(8);
+      expect(Math.abs(metrics.endPitchDeg)).toBeLessThan(8);
+    });
+  });
+
+  it('1号前进: full action produces visible horizontal travel without falling', async () => {
+    const action = loadOfficialAction(1);
+    await withSettledEngine((engine) => {
+      const metrics = playAction(engine, action.frames, 2);
+      expectFinite(engine, action.name);
+      expect(metrics.everFallen).toBe(false);
+      expect(metrics.maxHorizontalDisplacementMeters).toBeGreaterThan(0.03);
+    });
+  });
+
+  it('11号左侧滑: full action stays on its feet', async () => {
+    const action = loadOfficialAction(11);
+    await withSettledEngine((engine) => {
+      const metrics = playAction(engine, action.frames, 2);
+      expectFinite(engine, action.name);
+      expect(metrics.everFallen).toBe(false);
+      expect(metrics.endFallen).toBe(false);
+    });
+  });
+
+  it('51号左侧踢: full action does not pitch forward into a fall', async () => {
+    const action = loadOfficialAction(51);
+    await withSettledEngine((engine) => {
+      // Inspect all 16 channels: shoulders/arms stay at their neutral values,
+      // so the historical forward fall came from the old forward/high CoM
+      // combined with hip yaw/roll, not an arm or ankle sign error.
+      for (const frame of action.frames) {
+        expect(frame.pose).toHaveLength(16);
+        for (const channel of [6, 7, 14, 15]) {
+          expect(frame.pose[channel]).toBe(STAND_POSE[channel]);
+        }
+      }
+      const metrics = playAction(engine, action.frames, 3);
+      expectFinite(engine, action.name);
+      expect(metrics.everFallen).toBe(false);
+      expect(metrics.endFallen).toBe(false);
+      expect(metrics.maxTiltDeg).toBeLessThan(40);
+    });
+  });
+
+  it('152号小苹果: first 3 s of the dance stay upright', async () => {
+    const action = loadOfficialAction(152);
+    await withSettledEngine((engine) => {
+      const metrics = playAction(engine, action.frames, 3);
+      expectFinite(engine, action.name);
+      expect(metrics.everFallen).toBe(false);
+      expect(metrics.endFallen).toBe(false);
+    });
+  });
+
+  it('an upward impulse really lifts both feet off the ground and gravity lands them again', async () => {
+    await withSettledEngine((engine) => {
+      // No magnets, welds or "god hand" springs: a free rigid-body impulse.
+      engine.applyTorsoImpulse([0, 3, 0]);
+      let airborne = false;
+      let landedAgain = false;
+      for (let i = 0; i < 480; i++) {
+        const telemetry = engine.step(FIXED_DT);
+        if (telemetry.feetGrounded.length === 0) airborne = true;
+        else if (airborne && telemetry.feetGrounded.length > 0) landedAgain = true;
+      }
+      expectFinite(engine, 'liftoff');
+      expect(airborne).toBe(true);
+      expect(landedAgain).toBe(true);
+      // It lands and settles instead of continuing to fly away.
+      const torso = engine.getBodyTransforms().find((t) => t.id === 'torso')!;
+      expect(torso.position[1]).toBeLessThan(0.25);
+    });
   });
 });

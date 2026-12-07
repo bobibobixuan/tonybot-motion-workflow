@@ -2,8 +2,9 @@
  * Framework-independent Three.js scene for Tonybot.
  *
  * Two seamlessly switchable modes:
- *  - `fk`: apply a 16-channel pose through the GLB servo hierarchy with O(1)
- *    foot probes snapping the lowest foot to the ground, plus a quasi-static
+ *  - `fk`: apply a 16-channel pose through the GLB servo hierarchy, then
+ *    either lay the support sole flat on the ground (`support-foot`, default)
+ *    or keep the pelvis vertical (`torso-locked`), plus a quasi-static
  *    stability overlay computed with `analyzeStability`.
  *  - `physics`: lazily create a TonybotPhysicsEngine, feed Rapier body/joint
  *    transforms into `tonybot_root` and the 16 servo nodes each frame.
@@ -24,6 +25,7 @@ import {
 } from '../rig/glbRig.ts';
 import { TonybotPhysicsEngine } from '../physics/rapierEngine.ts';
 import { analyzeStability, type StabilityBodyState } from '../physics/stability.ts';
+import { computeSupportFootAlignment, type FootGroundState, type FkGroundAlignMode } from './fkGroundAlign.ts';
 import { PhysicsOverlay } from './physicsOverlay.ts';
 import type {
   PhysicsConfig,
@@ -49,6 +51,10 @@ export interface TonybotSceneOptions {
   showLabels?: boolean;
   showPhysicsOverlay?: boolean;
   theme?: 'dark' | 'light';
+  /** FK ground alignment. Default `'support-foot'`: the support sole is laid
+   *  flat and the torso naturally shows the real bow / lean. `'torso-locked'`
+   *  keeps the legacy behavior (pelvis always vertical). */
+  fkGroundAlign?: FkGroundAlignMode;
   physicsConfig?: Partial<PhysicsConfig>;
   onLoadStateChange?: (state: TonybotLoadState) => void;
   onTelemetry?: (telemetry: PhysicsTelemetry | null) => void;
@@ -100,6 +106,7 @@ export class TonybotScene {
   private readonly pendingPatches: PhysicsConfigPatch[] = [];
   private currentPose: Pose = DEFAULT_POSE;
   private mode: SimMode;
+  private fkGroundAlign: FkGroundAlignMode;
   private showGrid: boolean;
   private labelsVisible: boolean;
   private disposed = false;
@@ -116,6 +123,7 @@ export class TonybotScene {
     this.visualScale = options.visualScale ?? 15.0;
     this.metersToVisual = this.visualScale / DEFAULT_PHYSICS_CONFIG.modelToMeters;
     this.mode = options.mode ?? 'fk';
+    this.fkGroundAlign = options.fkGroundAlign ?? 'support-foot';
     this.showGrid = options.showGrid ?? true;
     this.labelsVisible = options.showLabels ?? false;
     this.overlayEnabled = options.showPhysicsOverlay ?? true;
@@ -277,6 +285,17 @@ export class TonybotScene {
     return this.mode;
   }
 
+  /** Switch between support-foot and torso-locked FK ground alignment. */
+  setFkGroundAlign(mode: FkGroundAlignMode): void {
+    if (this.fkGroundAlign === mode) return;
+    this.fkGroundAlign = mode;
+    if (this.mode === 'fk' && !this.disposed) this.applyFkPose(this.currentPose);
+  }
+
+  getFkGroundAlign(): FkGroundAlignMode {
+    return this.fkGroundAlign;
+  }
+
   resetPhysics(pose?: Pose): void {
     const next = pose ?? this.currentPose;
     this.currentPose = next;
@@ -374,9 +393,19 @@ export class TonybotScene {
       .finally(() => { this.enginePromise = undefined; });
   }
 
+  private footGroundState(rig: TonybotGlbRig, footId: 'r_foot' | 'l_foot'): FootGroundState {
+    rig.feet[footId].getWorldQuaternion(this.scratchQuat);
+    this.scratchVec.set(0, 1, 0).applyQuaternion(this.scratchQuat);
+    return {
+      minY: rig.probes[footId].minWorldY(),
+      up: [this.scratchVec.x, this.scratchVec.y, this.scratchVec.z],
+    };
+  }
+
   private applyFkPose(pose: Pose): void {
     const rig = this.rig;
     if (!rig) return;
+    // 1. Start from a neutral root and apply the 16 servo angles.
     rig.root.position.set(0, 0, 0);
     rig.root.quaternion.identity();
     const angles = poseToJointAngles(pose);
@@ -385,6 +414,17 @@ export class TonybotScene {
       if (binding) setServoAngle(binding, angles[servo.joint] ?? 0);
     }
     rig.root.updateMatrixWorld(true);
+
+    // 2-4. Lay the support sole flat using the shortest-arc alignment.
+    if (this.fkGroundAlign === 'support-foot') {
+      const right = this.footGroundState(rig, 'r_foot');
+      const left = this.footGroundState(rig, 'l_foot');
+      const { quaternion } = computeSupportFootAlignment(right, left);
+      rig.root.quaternion.set(quaternion[0], quaternion[1], quaternion[2], quaternion[3]);
+      rig.root.updateMatrixWorld(true);
+    }
+
+    // 5. Drop the lowest sole onto the ground (2 cm visual clearance).
     const minFootY = Math.min(rig.probes.r_foot.minWorldY(), rig.probes.l_foot.minWorldY());
     rig.root.position.y = -minFootY + 0.02;
     rig.root.updateMatrixWorld(true);
@@ -413,6 +453,7 @@ export class TonybotScene {
         quaternion: [this.scratchQuat.x, this.scratchQuat.y, this.scratchQuat.z, this.scratchQuat.w],
         colliderCenter: def.collider.center,
         colliderHalfExtents: def.collider.halfExtents,
+        comOffset: def.comOffset,
       });
     }
     const groundedFeet = (['r_foot', 'l_foot'] as const).filter((footId) =>

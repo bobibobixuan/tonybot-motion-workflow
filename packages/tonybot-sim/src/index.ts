@@ -6,4 +6,5 @@ export * from './physics/stability.ts';
 export * from './physics/rapierEngine.ts';
 export * from './rig/glbRig.ts';
 export * from './render/physicsOverlay.ts';
+export * from './render/fkGroundAlign.ts';
 export * from './render/tonybotScene.ts';

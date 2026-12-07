@@ -90,6 +90,13 @@ export interface BodyDefinition {
   glbVisualMesh?: string;
   meshLocalAabbMin?: Vec3;
   meshLocalAabbMax?: Vec3;
+  /**
+   * Center of mass in the body's local frame (meters). Optional: when absent
+   * it falls back to `collider.center`. This is deliberately independent from
+   * the collider AABB so real ballast (e.g. a rear-mounted battery in a hollow
+   * torso) can be represented without distorting the visual collision shape.
+   */
+  comOffset?: Vec3;
   collider: ColliderDefinition;
 }
 

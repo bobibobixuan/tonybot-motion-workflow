@@ -16,6 +16,7 @@ import type {
   SimMode,
   Vec3,
 } from '../types.ts';
+import type { FkGroundAlignMode } from '../render/fkGroundAlign.ts';
 
 interface ActionIndex {
   total: number;
@@ -69,6 +70,7 @@ const TEMPLATE = `
       <button type="button" class="chip active" id="toggle-overlay">CoM/支撑面</button>
       <button type="button" class="chip" id="toggle-labels">舵机 ID</button>
       <button type="button" class="chip active" id="toggle-grid">参考网格</button>
+      <button type="button" class="chip active" id="toggle-fk-align" title="FK 模式：支撑脚平贴地面 / 躯干锁定竖直">支撑脚贴平</button>
       <button type="button" class="chip" id="toggle-theme">切换亮色</button>
       <button type="button" class="chip" id="reset-view">重置视角</button>
     </div>
@@ -118,12 +120,13 @@ const TEMPLATE = `
         <div class="hud-title">物理遥测 <span id="hud-mode">FK MODE</span></div>
         <div class="hud-row"><span>Tilt / 倾角</span><b id="hud-tilt">--</b></div>
         <div class="hud-row"><span>Pitch / Roll</span><b id="hud-pr">--</b></div>
-        <div class="hud-row"><span>接地 L / R</span>
+        <div class="hud-row"><span>脚接地 L / R</span>
           <span class="lamps">
             <span class="lamp" id="lamp-l"><i></i>L</span>
             <span class="lamp" id="lamp-r"><i></i>R</span>
           </span>
         </div>
+        <div class="hud-row"><span>支撑状态</span><b id="hud-support">--</b></div>
         <div class="hud-row"><span>CoM (cm)</span><b id="hud-com">--</b></div>
         <div class="hud-row"><span>稳定裕度</span><b id="hud-margin">--</b></div>
         <div class="hud-row"><span>状态</span><span class="badge warn" id="hud-badge">待机</span></div>
@@ -212,6 +215,7 @@ export function mountWorkbench(root: HTMLElement): void {
   let engineReady = false;
   let pushMagnitude = 1.5;
   let lightTheme = false;
+  let fkAlign: FkGroundAlignMode = 'support-foot';
 
   const scene = new TonybotScene(el<HTMLElement>(root, '#viewport'), {
     modelUrl: '/tonybot-assets/tonybot_rigged.glb',
@@ -242,6 +246,7 @@ export function mountWorkbench(root: HTMLElement): void {
   const hudMode = el<HTMLElement>(root, '#hud-mode');
   const lampL = el<HTMLElement>(root, '#lamp-l');
   const lampR = el<HTMLElement>(root, '#lamp-r');
+  const hudSupport = el<HTMLElement>(root, '#hud-support');
   const errorNodes = new Map<number, HTMLElement>();
 
   function updateTelemetry(telemetry: PhysicsTelemetry | null): void {
@@ -254,6 +259,7 @@ export function mountWorkbench(root: HTMLElement): void {
       hudMargin.textContent = '--';
       lampL.classList.remove('on');
       lampR.classList.remove('on');
+      hudSupport.textContent = 'FK 运动学';
       hudBadge.textContent = 'FK 运动学';
       hudBadge.className = 'badge warn';
       for (const node of errorNodes.values()) node.textContent = '';
@@ -269,6 +275,9 @@ export function mountWorkbench(root: HTMLElement): void {
     hudMargin.textContent = `${margin >= 0 ? '+' : ''}${(margin * 1000).toFixed(1)} mm`;
     lampL.classList.toggle('on', telemetry.feetGrounded.includes('l_foot'));
     lampR.classList.toggle('on', telemetry.feetGrounded.includes('r_foot'));
+    const grounded = telemetry.feetGrounded.length;
+    hudSupport.textContent = grounded === 2 ? '双脚接地' : grounded === 1 ? '单脚支撑' : '腾空';
+    hudSupport.style.color = grounded === 0 ? 'var(--danger)' : grounded === 1 ? 'var(--warn)' : '';
     const fallen = telemetry.fallen || telemetry.torsoTiltDeg > 48;
     const critical = margin < 0.015;
     hudBadge.textContent = fallen ? '倾倒' : critical ? '临界' : '平衡';
@@ -425,6 +434,13 @@ export function mountWorkbench(root: HTMLElement): void {
   toggleChip('#toggle-overlay', () => scene.togglePhysicsOverlay());
   toggleChip('#toggle-labels', () => scene.toggleServoLabels());
   toggleChip('#toggle-grid', () => scene.toggleGrid());
+  const fkAlignButton = el<HTMLButtonElement>(root, '#toggle-fk-align');
+  fkAlignButton.addEventListener('click', () => {
+    fkAlign = fkAlign === 'support-foot' ? 'torso-locked' : 'support-foot';
+    scene.setFkGroundAlign(fkAlign);
+    fkAlignButton.textContent = fkAlign === 'support-foot' ? '支撑脚贴平' : '躯干锁定';
+    fkAlignButton.classList.toggle('active', fkAlign === 'support-foot');
+  });
   el<HTMLElement>(root, '#toggle-theme').addEventListener('click', (event) => {
     lightTheme = !lightTheme;
     document.documentElement.dataset.theme = lightTheme ? 'light' : 'dark';

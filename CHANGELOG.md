@@ -9,11 +9,18 @@
   - **Rapier3D WASM 刚体物理引擎（`src/physics/rapierEngine.ts`、`data/physics.json`）**：从 `tonybot_rigged.glb` 精确抽取 17 刚体（15 视觉刚体 + 2 过渡载架）与 16 路转动副枢轴（SI 米/千克单位，`dt = 1/240s`），支持 PD 位置伺服电机、机械限位、地面/脚掌摩擦联动热调、外力冲量扰动、倾倒判定与可选倒地断电开关（`cutMotorsOnFall`）。
   - **准静态稳定性与 3D 叠层（`src/physics/stability.ts`、`src/render/physicsOverlay.ts`）**：实时计算加权 3D 质心 CoM、Andrew 凸包真实脚掌支撑多边形与稳定裕度，提供 3D 质心球/投影垂线/支撑面/双脚接地环可视化（明确标注为仿真参考，非实机安全认证）。
   - **统一双模式渲染场景与独立调试工作台（`src/render/tonybotScene.ts`、`src/workbench/`）**：支持 `FK 运动学 / Rapier3D 物理` 无缝热切、`.rob`（ACT-40 / EYPT）拖拽解析、200 官方动作搜索回放、16 路舵机实时滑块、物理参数热调与 `physics.json` 导出。
+  - **物理模型写实标定**：`data/physics.json` 支持每个刚体独立 `comOffset`（缺省回退 `collider.center`），碰撞几何仍严格贴合 GLB AABB；按真实 Hiwonder Tonybot 重调质量分配（整机 1.86 kg，躯干 0.62 kg，质心下移至胸腔中后部 `Y=0.23 / Z=-0.02 m`，合成 CoM 约 17 cm）与腿部/踝部 PD。10 号鞠躬、51 号左侧踢不再前扑，立正微晃降至约 1°。物理为自由刚体，允许单脚/双脚真实离地与重新着地，无磁铁/焊接/外部扶正约束。
+  - **FK 支撑脚贴平对齐**：`TonybotScene` 新增 `fkGroundAlign?: 'support-foot' | 'torso-locked'`（默认前者）与 `setFkGroundAlign/getFkGroundAlign`；纯函数 `computeSupportFootAlignment` 依据双脚底法线的最短弧四元数把支撑脚掌铺平，躯干自然呈现鞠躬/侧倾（10 号鞠躬第 3 帧躯干前倾约 21°）。工作台增加「支撑脚贴平 / 躯干锁定」切换按钮与「双脚接地 / 单脚支撑 / 腾空」遥测。
+
+### Fixed
+
+- **修复双脚踝（ID2 `r_ankle` / ID10 `l_ankle`）俯仰符号反转导致脚尖翘起腾空**：将 `packages/tonybot-sim/src/config.ts` 与 `simulator/js/robot-scene.js` 中 `VISUAL_SIGN_BY_JOINT.r_ankle / l_ankle` 由 `+1` 修正为 `-1`；经全库 8,051 帧非地面官方动作校验，脚底水平误差中位数从 `38.52°` 降至 `1.80°`（如 104 号直立校准由 `-39.1°` 恢复至 `+1.5°`），并补充回归测试。
+- **`mergeConfig` 返回共享默认配置导致引擎间串扰**：改为深拷贝，避免一个引擎的 `updateConfig` 热调（如重力改为 `-1 m/s²`）污染后续引擎的基线，消除测试顺序依赖。
 
 ### Verified
 
-- `cd packages/tonybot-sim && pnpm test`：3 个测试文件 / 24 条用例全过（含真实 Rapier3D WASM 立正稳态、举臂平衡、外力推倒、`cutMotorsOnFall`、摩擦热调与复位确定性校验）。
-- `pnpm typecheck`、`pnpm build:lib`（ESM 63.76 kB / CJS 51.65 kB）与 `pnpm build`（独立工作台 `dist-demo`）全部通过。
+- `cd packages/tonybot-sim && pnpm test`：4 个测试文件 / 37 条用例全过（含真实 Rapier3D WASM 立正稳态、举臂平衡、外力推倒、`cutMotorsOnFall`、摩擦热调与复位确定性校验；新增 7 个官方真实动作物理回归、离地落回与 FK 支撑脚对齐测试）。
+- `pnpm typecheck`、`pnpm build:lib`（ESM 66.44 kB / CJS 53.77 kB）与 `pnpm build`（独立工作台 `dist-demo`）全部通过。
 - 修复复核中发现的多 primitive 脚掌节点 `createGroundProbe` 兼容问题与首帧 `dt` 保护；尚未在真实浏览器 WebGL 中目视交互验收及接入 `avorenq/creator`。
 
 ## 0.7.14 - 2026-12-04

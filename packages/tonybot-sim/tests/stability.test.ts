@@ -60,6 +60,15 @@ describe('mass-weighted CoM and support polygon', () => {
     expect(com).toEqual([3, 1.5, 0]);
   });
 
+  it('uses each body comOffset instead of the collider center when present', () => {
+    const torso = body('torso', 2, [0, 0, 0], [0, 0.3, 0]);
+    torso.comOffset = [0, 0.15, -0.05]; // low, rear-mounted battery bay
+    const foot = body('r_foot', 2, [0, 0, 0], [0, 0, 0]);
+    const { com } = computeCenterOfMass([torso, foot]);
+    expect(com[1]).toBeCloseTo(0.075, 6);
+    expect(com[2]).toBeCloseTo(-0.025, 6);
+  });
+
   it('builds a single-foot support polygon from the four bottom corners', () => {
     const feet = [body('r_foot', 0.09, [0.2, 0.03, 0.1], [0, -0.03, 0], [0.05, 0.02, 0.08])];
     expect(footBottomCorners(feet[0])).toHaveLength(4);

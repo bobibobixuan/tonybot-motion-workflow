@@ -68,24 +68,33 @@ function localAabb(meshName) {
 // The body frame is the servo node that comes AFTER that body's own joint.
 // The `hip_yaw_carrier` frame is the hip_yaw servo node itself; `hip_roll`
 // is the hip_roll servo node, etc.
+// `com` overrides the collider-AABB center as the body's real center of mass
+// (body-local meters). The torso is a hollow plastic head shell above a rear
+// battery/controller bay, so its real CoM sits low and slightly behind the
+// geometric center. Bodies without `com` fall back to `collider.center`.
+// Mass budget follows the real Hiwonder Tonybot (~1.8-2.0 kg): 16 LX-16A
+// metal-gear servos (10 in the legs/hips), aluminium foot plates and brackets,
+// a rear battery/controller bay, and a hollow plastic head shell. The torso
+// therefore carries less mass than the geometric AABB center implies, while
+// both legs carry more of the total.
 const BODY_DEFS = [
-  { id: 'torso', frame: 'tonybot_root', mesh: 'mesh_torso', mass: 0.78, ground: true },
-  { id: 'r_hip_yaw_carrier', frame: 'servo_01_r_hip_yaw', mesh: null, mass: 0.03, ground: false },
-  { id: 'r_hip_roll', frame: 'servo_05_r_hip_roll', mesh: 'mesh_r_hip_roll', mass: 0.05, ground: true },
-  { id: 'r_thigh', frame: 'servo_04_r_hip_pitch', mesh: 'mesh_r_thigh', mass: 0.13, ground: true },
-  { id: 'r_shin', frame: 'servo_03_r_knee', mesh: 'mesh_r_shin', mass: 0.11, ground: true },
-  { id: 'r_foot', frame: 'servo_02_r_ankle', mesh: 'mesh_r_foot', mass: 0.09, ground: true },
-  { id: 'l_hip_yaw_carrier', frame: 'servo_09_l_hip_yaw', mesh: null, mass: 0.03, ground: false },
-  { id: 'l_hip_roll', frame: 'servo_13_l_hip_roll', mesh: 'mesh_l_hip_roll', mass: 0.05, ground: true },
-  { id: 'l_thigh', frame: 'servo_12_l_hip_pitch', mesh: 'mesh_l_thigh', mass: 0.13, ground: true },
-  { id: 'l_shin', frame: 'servo_11_l_knee', mesh: 'mesh_l_shin', mass: 0.11, ground: true },
-  { id: 'l_foot', frame: 'servo_10_l_ankle', mesh: 'mesh_l_foot', mass: 0.09, ground: true },
-  { id: 'l_shoulder_mount', frame: 'servo_08_l_shoulder_pitch', mesh: 'mesh_l_shoulder_mount', mass: 0.04, ground: true },
-  { id: 'l_upper_arm', frame: 'servo_07_l_shoulder_roll', mesh: 'mesh_l_upper_arm', mass: 0.07, ground: true },
-  { id: 'l_forearm', frame: 'servo_06_l_elbow', mesh: 'mesh_l_forearm', mass: 0.06, ground: true },
-  { id: 'r_shoulder_mount', frame: 'servo_16_r_shoulder_pitch', mesh: 'mesh_r_shoulder_mount', mass: 0.04, ground: true },
-  { id: 'r_upper_arm', frame: 'servo_15_r_shoulder_roll', mesh: 'mesh_r_upper_arm', mass: 0.07, ground: true },
-  { id: 'r_forearm', frame: 'servo_14_r_elbow', mesh: 'mesh_r_forearm', mass: 0.06, ground: true },
+  { id: 'torso', frame: 'tonybot_root', mesh: 'mesh_torso', mass: 0.62, ground: true, com: [-0.000037, 0.23, -0.02] },
+  { id: 'r_hip_yaw_carrier', frame: 'servo_01_r_hip_yaw', mesh: null, mass: 0.045, ground: false },
+  { id: 'r_hip_roll', frame: 'servo_05_r_hip_roll', mesh: 'mesh_r_hip_roll', mass: 0.055, ground: true },
+  { id: 'r_thigh', frame: 'servo_04_r_hip_pitch', mesh: 'mesh_r_thigh', mass: 0.14, ground: true },
+  { id: 'r_shin', frame: 'servo_03_r_knee', mesh: 'mesh_r_shin', mass: 0.115, ground: true },
+  { id: 'r_foot', frame: 'servo_02_r_ankle', mesh: 'mesh_r_foot', mass: 0.095, ground: true },
+  { id: 'l_hip_yaw_carrier', frame: 'servo_09_l_hip_yaw', mesh: null, mass: 0.045, ground: false },
+  { id: 'l_hip_roll', frame: 'servo_13_l_hip_roll', mesh: 'mesh_l_hip_roll', mass: 0.055, ground: true },
+  { id: 'l_thigh', frame: 'servo_12_l_hip_pitch', mesh: 'mesh_l_thigh', mass: 0.14, ground: true },
+  { id: 'l_shin', frame: 'servo_11_l_knee', mesh: 'mesh_l_shin', mass: 0.115, ground: true },
+  { id: 'l_foot', frame: 'servo_10_l_ankle', mesh: 'mesh_l_foot', mass: 0.095, ground: true },
+  { id: 'l_shoulder_mount', frame: 'servo_08_l_shoulder_pitch', mesh: 'mesh_l_shoulder_mount', mass: 0.0425, ground: true },
+  { id: 'l_upper_arm', frame: 'servo_07_l_shoulder_roll', mesh: 'mesh_l_upper_arm', mass: 0.068, ground: true },
+  { id: 'l_forearm', frame: 'servo_06_l_elbow', mesh: 'mesh_l_forearm', mass: 0.0595, ground: true },
+  { id: 'r_shoulder_mount', frame: 'servo_16_r_shoulder_pitch', mesh: 'mesh_r_shoulder_mount', mass: 0.0425, ground: true },
+  { id: 'r_upper_arm', frame: 'servo_15_r_shoulder_roll', mesh: 'mesh_r_upper_arm', mass: 0.068, ground: true },
+  { id: 'r_forearm', frame: 'servo_14_r_elbow', mesh: 'mesh_r_forearm', mass: 0.0595, ground: true },
 ];
 
 // 16 revolute joints. parentFrame is the frame node of bodyA, childFrame is
@@ -94,14 +103,14 @@ const BODY_DEFS = [
 const JOINT_DEFS = [
   { joint: 'r_hip_yaw', id: 1, bodyA: 'torso', bodyB: 'r_hip_yaw_carrier', parentFrame: 'tonybot_root', childFrame: 'servo_01_r_hip_yaw', axis: 'y', limits: [-1.0, 1.0], stiffness: 9, damping: 1.6, maxForce: 5 },
   { joint: 'r_hip_roll', id: 5, bodyA: 'r_hip_yaw_carrier', bodyB: 'r_hip_roll', parentFrame: 'servo_01_r_hip_yaw', childFrame: 'servo_05_r_hip_roll', axis: 'z', limits: [-0.9, 0.9], stiffness: 9, damping: 1.6, maxForce: 5 },
-  { joint: 'r_hip_pitch', id: 4, bodyA: 'r_hip_roll', bodyB: 'r_thigh', parentFrame: 'servo_05_r_hip_roll', childFrame: 'servo_04_r_hip_pitch', axis: 'x', limits: [-1.3, 1.3], stiffness: 14, damping: 2.4, maxForce: 10 },
-  { joint: 'r_knee', id: 3, bodyA: 'r_thigh', bodyB: 'r_shin', parentFrame: 'servo_04_r_hip_pitch', childFrame: 'servo_03_r_knee', axis: 'x', limits: [-2.5, 2.5], stiffness: 14, damping: 2.4, maxForce: 10 },
-  { joint: 'r_ankle', id: 2, bodyA: 'r_shin', bodyB: 'r_foot', parentFrame: 'servo_03_r_knee', childFrame: 'servo_02_r_ankle', axis: 'x', limits: [-1.1, 1.1], stiffness: 12, damping: 2.0, maxForce: 8 },
+  { joint: 'r_hip_pitch', id: 4, bodyA: 'r_hip_roll', bodyB: 'r_thigh', parentFrame: 'servo_05_r_hip_roll', childFrame: 'servo_04_r_hip_pitch', axis: 'x', limits: [-1.3, 1.3], stiffness: 15, damping: 2.6, maxForce: 10 },
+  { joint: 'r_knee', id: 3, bodyA: 'r_thigh', bodyB: 'r_shin', parentFrame: 'servo_04_r_hip_pitch', childFrame: 'servo_03_r_knee', axis: 'x', limits: [-2.5, 2.5], stiffness: 15, damping: 2.6, maxForce: 10 },
+  { joint: 'r_ankle', id: 2, bodyA: 'r_shin', bodyB: 'r_foot', parentFrame: 'servo_03_r_knee', childFrame: 'servo_02_r_ankle', axis: 'x', limits: [-1.1, 1.1], stiffness: 13, damping: 2.2, maxForce: 8 },
   { joint: 'l_hip_yaw', id: 9, bodyA: 'torso', bodyB: 'l_hip_yaw_carrier', parentFrame: 'tonybot_root', childFrame: 'servo_09_l_hip_yaw', axis: 'y', limits: [-1.0, 1.0], stiffness: 9, damping: 1.6, maxForce: 5 },
   { joint: 'l_hip_roll', id: 13, bodyA: 'l_hip_yaw_carrier', bodyB: 'l_hip_roll', parentFrame: 'servo_09_l_hip_yaw', childFrame: 'servo_13_l_hip_roll', axis: 'z', limits: [-0.9, 0.9], stiffness: 9, damping: 1.6, maxForce: 5 },
-  { joint: 'l_hip_pitch', id: 12, bodyA: 'l_hip_roll', bodyB: 'l_thigh', parentFrame: 'servo_13_l_hip_roll', childFrame: 'servo_12_l_hip_pitch', axis: 'x', limits: [-1.3, 1.3], stiffness: 14, damping: 2.4, maxForce: 10 },
-  { joint: 'l_knee', id: 11, bodyA: 'l_thigh', bodyB: 'l_shin', parentFrame: 'servo_12_l_hip_pitch', childFrame: 'servo_11_l_knee', axis: 'x', limits: [-2.5, 2.5], stiffness: 14, damping: 2.4, maxForce: 10 },
-  { joint: 'l_ankle', id: 10, bodyA: 'l_shin', bodyB: 'l_foot', parentFrame: 'servo_11_l_knee', childFrame: 'servo_10_l_ankle', axis: 'x', limits: [-1.1, 1.1], stiffness: 12, damping: 2.0, maxForce: 8 },
+  { joint: 'l_hip_pitch', id: 12, bodyA: 'l_hip_roll', bodyB: 'l_thigh', parentFrame: 'servo_13_l_hip_roll', childFrame: 'servo_12_l_hip_pitch', axis: 'x', limits: [-1.3, 1.3], stiffness: 15, damping: 2.6, maxForce: 10 },
+  { joint: 'l_knee', id: 11, bodyA: 'l_thigh', bodyB: 'l_shin', parentFrame: 'servo_12_l_hip_pitch', childFrame: 'servo_11_l_knee', axis: 'x', limits: [-2.5, 2.5], stiffness: 15, damping: 2.6, maxForce: 10 },
+  { joint: 'l_ankle', id: 10, bodyA: 'l_shin', bodyB: 'l_foot', parentFrame: 'servo_11_l_knee', childFrame: 'servo_10_l_ankle', axis: 'x', limits: [-1.1, 1.1], stiffness: 13, damping: 2.2, maxForce: 8 },
   { joint: 'l_shoulder_pitch', id: 8, bodyA: 'torso', bodyB: 'l_shoulder_mount', parentFrame: 'tonybot_root', childFrame: 'servo_08_l_shoulder_pitch', axis: 'x', limits: [-2.6, 2.6], stiffness: 5, damping: 0.9, maxForce: 3 },
   { joint: 'l_shoulder_roll', id: 7, bodyA: 'l_shoulder_mount', bodyB: 'l_upper_arm', parentFrame: 'servo_08_l_shoulder_pitch', childFrame: 'servo_07_l_shoulder_roll', axis: 'z', limits: [-1.9, 1.9], stiffness: 5, damping: 0.9, maxForce: 3 },
   { joint: 'l_elbow', id: 6, bodyA: 'l_upper_arm', bodyB: 'l_forearm', parentFrame: 'servo_07_l_shoulder_roll', childFrame: 'servo_06_l_elbow', axis: 'z', limits: [-2.6, 2.6], stiffness: 4, damping: 0.8, maxForce: 2.5 },
@@ -152,6 +161,7 @@ const bodies = BODY_DEFS.map((d) => ({
   id: d.id,
   massKg: d.mass,
   ...aabbOf(d.frame, d.mesh),
+  ...(d.com ? { comOffset: vec3(d.com) } : {}),
 }));
 
 const joints = JOINT_DEFS.map((d) => {
@@ -188,11 +198,12 @@ const out = {
     fixedDt: '1/240 s (60 fps x 4 substeps).',
     bodies: '17 rigid bodies: 15 visual bodies + 2 massless-ish hip_yaw_carrier transition bodies carrying hip_yaw -> hip_roll dual axes.',
     'bodies[].collider.center': 'Collider center relative to the body frame origin (the servo pivot).',
+    'bodies[].comOffset': 'Real center of mass in body-local meters; omitted means collider.center. Independent from collision geometry (e.g. hollow head shell + rear battery).',
     'bodies[].collider.halfExtents': 'Half extents of the box collider, derived from the GLB mesh local AABB.',
     'bodies[].collider.contactsGround': 'Whether this collider is allowed to contact the ground collider.',
     'joints[].anchorA': 'Joint anchor in bodyA local frame; equals the child servo pivot translation relative to the parent body frame.',
     'joints[].limitsRad': 'Mechanical joint limits in radians (per revolute free coordinate).',
-    'joints[].pd': 'Position-motor spring stiffness (N*m/rad), damping (N*m*s/rad) and max torque (N*m).',
+    'joints[].pd': 'Position-motor spring stiffness (N*m/rad), damping (N*m*s/rad) and max torque (N*m). maxForce keeps a simulation safety margin above the real LX-16A ~1.5-1.7 N*m stall torque; it is NOT a real-machine torque rating.',
     ground: 'Ground plane contact material.',
     fallDetection: 'Heuristics for reporting a fall: torso tilt and minimum torso height.',
   },

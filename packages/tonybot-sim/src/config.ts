@@ -39,9 +39,9 @@ export const AXIS_BY_JOINT: Readonly<Record<JointName, AxisLetter>> = Object.fre
 
 /** Sign converting a semantic joint angle into the model's local rotation. */
 export const VISUAL_SIGN_BY_JOINT: Readonly<Record<JointName, 1 | -1>> = Object.freeze({
-  r_hip_yaw: 1, r_ankle: 1, r_knee: -1, r_hip_pitch: -1, r_hip_roll: -1,
+  r_hip_yaw: 1, r_ankle: -1, r_knee: -1, r_hip_pitch: -1, r_hip_roll: -1,
   l_elbow: -1, l_shoulder_roll: 1, l_shoulder_pitch: -1,
-  l_hip_yaw: 1, l_ankle: 1, l_knee: -1, l_hip_pitch: -1, l_hip_roll: -1,
+  l_hip_yaw: 1, l_ankle: -1, l_knee: -1, l_hip_pitch: -1, l_hip_roll: -1,
   r_elbow: 1, r_shoulder_roll: -1, r_shoulder_pitch: -1,
 });
 

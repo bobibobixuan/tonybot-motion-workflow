@@ -131,7 +131,7 @@ const AXIS_BY_JOINT = Object.freeze({
  */
 const VISUAL_SIGN_BY_JOINT = Object.freeze({
   r_hip_yaw: 1,
-  r_ankle: 1,
+  r_ankle: -1,
   r_knee: -1,
   r_hip_pitch: -1,
   r_hip_roll: -1,
@@ -141,7 +141,7 @@ const VISUAL_SIGN_BY_JOINT = Object.freeze({
   l_shoulder_pitch: -1,
 
   l_hip_yaw: 1,
-  l_ankle: 1,
+  l_ankle: -1,
   l_knee: -1,
   l_hip_pitch: -1,
   l_hip_roll: -1,
