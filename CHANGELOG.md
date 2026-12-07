@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **独立可维护模拟子包 `packages/tonybot-sim`（`@avorenq/tonybot-sim`）**：
+  - 将机器人动作模拟核心拆分为框架无关的 TypeScript 子包（ESM/CJS + `.d.ts`），直连源仓库单源 `simulator/assets/tonybot_rigged.glb` 与 `data/official-actions/`，未触碰既有 `simulator/` 与 `avorenq/creator`。
+  - **Rapier3D WASM 刚体物理引擎（`src/physics/rapierEngine.ts`、`data/physics.json`）**：从 `tonybot_rigged.glb` 精确抽取 17 刚体（15 视觉刚体 + 2 过渡载架）与 16 路转动副枢轴（SI 米/千克单位，`dt = 1/240s`），支持 PD 位置伺服电机、机械限位、地面/脚掌摩擦联动热调、外力冲量扰动、倾倒判定与可选倒地断电开关（`cutMotorsOnFall`）。
+  - **准静态稳定性与 3D 叠层（`src/physics/stability.ts`、`src/render/physicsOverlay.ts`）**：实时计算加权 3D 质心 CoM、Andrew 凸包真实脚掌支撑多边形与稳定裕度，提供 3D 质心球/投影垂线/支撑面/双脚接地环可视化（明确标注为仿真参考，非实机安全认证）。
+  - **统一双模式渲染场景与独立调试工作台（`src/render/tonybotScene.ts`、`src/workbench/`）**：支持 `FK 运动学 / Rapier3D 物理` 无缝热切、`.rob`（ACT-40 / EYPT）拖拽解析、200 官方动作搜索回放、16 路舵机实时滑块、物理参数热调与 `physics.json` 导出。
+
+### Verified
+
+- `cd packages/tonybot-sim && pnpm test`：3 个测试文件 / 24 条用例全过（含真实 Rapier3D WASM 立正稳态、举臂平衡、外力推倒、`cutMotorsOnFall`、摩擦热调与复位确定性校验）。
+- `pnpm typecheck`、`pnpm build:lib`（ESM 63.76 kB / CJS 51.65 kB）与 `pnpm build`（独立工作台 `dist-demo`）全部通过。
+- 修复复核中发现的多 primitive 脚掌节点 `createGroundProbe` 兼容问题与首帧 `dt` 保护；尚未在真实浏览器 WebGL 中目视交互验收及接入 `avorenq/creator`。
+
 ## 0.7.14 - 2026-12-04
 
 ### Added

@@ -1,0 +1,214 @@
+// Regenerates data/physics.json directly from the authoritative GLB asset.
+// Run from anywhere: node tools/generate-physics-from-glb.mjs
+//
+// The GLB is the single source of truth for:
+//   - the 16 servo pivot local translations (joint anchors)
+//   - the 15 visual mesh local AABBs (collider half-extents + centers)
+// All numbers are emitted with 6 decimal places in SI units (meters).
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const GLB_PATH = path.resolve(PACKAGE_ROOT, '../../simulator/assets/tonybot_rigged.glb');
+const OUT_PATH = path.join(PACKAGE_ROOT, 'data/physics.json');
+const MODEL_TO_METERS = 0.38;
+const PRECISION = 6;
+
+const r6 = (v) => Number(v.toFixed(PRECISION));
+const vec3 = (a) => a.map(r6);
+const add = (a, b) => a.map((v, i) => v + b[i]);
+const sub = (a, b) => a.map((v, i) => v - b[i]);
+const scale = (a, s) => a.map((v) => v * s);
+
+// ---- GLB (glTF 2.0 binary) minimal reader --------------------------------
+const buf = fs.readFileSync(GLB_PATH);
+if (buf.toString('utf8', 0, 4) !== 'glTF') throw new Error(`Not a GLB: ${GLB_PATH}`);
+let offset = 12;
+const chunks = [];
+while (offset < buf.length) {
+  const length = buf.readUInt32LE(offset);
+  const type = buf.readUInt32LE(offset + 4);
+  chunks.push({ length, start: offset + 8, type });
+  offset += 8 + length;
+}
+const jsonChunk = chunks.find((c) => c.type === 0x4e4f534a);
+const gltf = JSON.parse(buf.toString('utf8', jsonChunk.start, jsonChunk.start + jsonChunk.length));
+const nodes = gltf.nodes;
+const nodeByName = new Map(nodes.map((n, i) => [n.name, { index: i, node: n }]));
+const parentOf = new Map();
+nodes.forEach((n, i) => (n.children ?? []).forEach((c) => parentOf.set(c, i)));
+const localTranslation = (i) => vec3(nodes[i].translation ?? [0, 0, 0]);
+function worldTranslation(i) {
+  const chain = [];
+  let cur = i;
+  while (cur !== undefined) {
+    chain.push(cur);
+    cur = parentOf.get(cur);
+  }
+  return chain.reverse().reduce((acc, idx) => add(acc, localTranslation(idx)), [0, 0, 0]);
+}
+function localAabb(meshName) {
+  const entry = nodeByName.get(meshName);
+  if (!entry || entry.node.mesh === undefined) throw new Error(`Missing mesh node ${meshName}`);
+  const mn = [Infinity, Infinity, Infinity];
+  const mx = [-Infinity, -Infinity, -Infinity];
+  for (const primitive of gltf.meshes[entry.node.mesh].primitives) {
+    const accessor = gltf.accessors[primitive.attributes.POSITION];
+    if (!accessor.min || !accessor.max) throw new Error(`POSITION accessor without min/max on ${meshName}`);
+    for (let k = 0; k < 3; k++) {
+      mn[k] = Math.min(mn[k], accessor.min[k]);
+      mx[k] = Math.max(mx[k], accessor.max[k]);
+    }
+  }
+  return { min: vec3(scale(mn, MODEL_TO_METERS)), max: vec3(scale(mx, MODEL_TO_METERS)) };
+}
+
+// ---- Structural map: body frame node, visual mesh node, mass -------------
+// The body frame is the servo node that comes AFTER that body's own joint.
+// The `hip_yaw_carrier` frame is the hip_yaw servo node itself; `hip_roll`
+// is the hip_roll servo node, etc.
+const BODY_DEFS = [
+  { id: 'torso', frame: 'tonybot_root', mesh: 'mesh_torso', mass: 0.78, ground: true },
+  { id: 'r_hip_yaw_carrier', frame: 'servo_01_r_hip_yaw', mesh: null, mass: 0.03, ground: false },
+  { id: 'r_hip_roll', frame: 'servo_05_r_hip_roll', mesh: 'mesh_r_hip_roll', mass: 0.05, ground: true },
+  { id: 'r_thigh', frame: 'servo_04_r_hip_pitch', mesh: 'mesh_r_thigh', mass: 0.13, ground: true },
+  { id: 'r_shin', frame: 'servo_03_r_knee', mesh: 'mesh_r_shin', mass: 0.11, ground: true },
+  { id: 'r_foot', frame: 'servo_02_r_ankle', mesh: 'mesh_r_foot', mass: 0.09, ground: true },
+  { id: 'l_hip_yaw_carrier', frame: 'servo_09_l_hip_yaw', mesh: null, mass: 0.03, ground: false },
+  { id: 'l_hip_roll', frame: 'servo_13_l_hip_roll', mesh: 'mesh_l_hip_roll', mass: 0.05, ground: true },
+  { id: 'l_thigh', frame: 'servo_12_l_hip_pitch', mesh: 'mesh_l_thigh', mass: 0.13, ground: true },
+  { id: 'l_shin', frame: 'servo_11_l_knee', mesh: 'mesh_l_shin', mass: 0.11, ground: true },
+  { id: 'l_foot', frame: 'servo_10_l_ankle', mesh: 'mesh_l_foot', mass: 0.09, ground: true },
+  { id: 'l_shoulder_mount', frame: 'servo_08_l_shoulder_pitch', mesh: 'mesh_l_shoulder_mount', mass: 0.04, ground: true },
+  { id: 'l_upper_arm', frame: 'servo_07_l_shoulder_roll', mesh: 'mesh_l_upper_arm', mass: 0.07, ground: true },
+  { id: 'l_forearm', frame: 'servo_06_l_elbow', mesh: 'mesh_l_forearm', mass: 0.06, ground: true },
+  { id: 'r_shoulder_mount', frame: 'servo_16_r_shoulder_pitch', mesh: 'mesh_r_shoulder_mount', mass: 0.04, ground: true },
+  { id: 'r_upper_arm', frame: 'servo_15_r_shoulder_roll', mesh: 'mesh_r_upper_arm', mass: 0.07, ground: true },
+  { id: 'r_forearm', frame: 'servo_14_r_elbow', mesh: 'mesh_r_forearm', mass: 0.06, ground: true },
+];
+
+// 16 revolute joints. parentFrame is the frame node of bodyA, childFrame is
+// the frame node of bodyB. anchorA = childFrame translation expressed in
+// bodyA's frame; anchorB = [0,0,0].
+const JOINT_DEFS = [
+  { joint: 'r_hip_yaw', id: 1, bodyA: 'torso', bodyB: 'r_hip_yaw_carrier', parentFrame: 'tonybot_root', childFrame: 'servo_01_r_hip_yaw', axis: 'y', limits: [-1.0, 1.0], stiffness: 9, damping: 1.6, maxForce: 5 },
+  { joint: 'r_hip_roll', id: 5, bodyA: 'r_hip_yaw_carrier', bodyB: 'r_hip_roll', parentFrame: 'servo_01_r_hip_yaw', childFrame: 'servo_05_r_hip_roll', axis: 'z', limits: [-0.9, 0.9], stiffness: 9, damping: 1.6, maxForce: 5 },
+  { joint: 'r_hip_pitch', id: 4, bodyA: 'r_hip_roll', bodyB: 'r_thigh', parentFrame: 'servo_05_r_hip_roll', childFrame: 'servo_04_r_hip_pitch', axis: 'x', limits: [-1.3, 1.3], stiffness: 14, damping: 2.4, maxForce: 10 },
+  { joint: 'r_knee', id: 3, bodyA: 'r_thigh', bodyB: 'r_shin', parentFrame: 'servo_04_r_hip_pitch', childFrame: 'servo_03_r_knee', axis: 'x', limits: [-2.5, 2.5], stiffness: 14, damping: 2.4, maxForce: 10 },
+  { joint: 'r_ankle', id: 2, bodyA: 'r_shin', bodyB: 'r_foot', parentFrame: 'servo_03_r_knee', childFrame: 'servo_02_r_ankle', axis: 'x', limits: [-1.1, 1.1], stiffness: 12, damping: 2.0, maxForce: 8 },
+  { joint: 'l_hip_yaw', id: 9, bodyA: 'torso', bodyB: 'l_hip_yaw_carrier', parentFrame: 'tonybot_root', childFrame: 'servo_09_l_hip_yaw', axis: 'y', limits: [-1.0, 1.0], stiffness: 9, damping: 1.6, maxForce: 5 },
+  { joint: 'l_hip_roll', id: 13, bodyA: 'l_hip_yaw_carrier', bodyB: 'l_hip_roll', parentFrame: 'servo_09_l_hip_yaw', childFrame: 'servo_13_l_hip_roll', axis: 'z', limits: [-0.9, 0.9], stiffness: 9, damping: 1.6, maxForce: 5 },
+  { joint: 'l_hip_pitch', id: 12, bodyA: 'l_hip_roll', bodyB: 'l_thigh', parentFrame: 'servo_13_l_hip_roll', childFrame: 'servo_12_l_hip_pitch', axis: 'x', limits: [-1.3, 1.3], stiffness: 14, damping: 2.4, maxForce: 10 },
+  { joint: 'l_knee', id: 11, bodyA: 'l_thigh', bodyB: 'l_shin', parentFrame: 'servo_12_l_hip_pitch', childFrame: 'servo_11_l_knee', axis: 'x', limits: [-2.5, 2.5], stiffness: 14, damping: 2.4, maxForce: 10 },
+  { joint: 'l_ankle', id: 10, bodyA: 'l_shin', bodyB: 'l_foot', parentFrame: 'servo_11_l_knee', childFrame: 'servo_10_l_ankle', axis: 'x', limits: [-1.1, 1.1], stiffness: 12, damping: 2.0, maxForce: 8 },
+  { joint: 'l_shoulder_pitch', id: 8, bodyA: 'torso', bodyB: 'l_shoulder_mount', parentFrame: 'tonybot_root', childFrame: 'servo_08_l_shoulder_pitch', axis: 'x', limits: [-2.6, 2.6], stiffness: 5, damping: 0.9, maxForce: 3 },
+  { joint: 'l_shoulder_roll', id: 7, bodyA: 'l_shoulder_mount', bodyB: 'l_upper_arm', parentFrame: 'servo_08_l_shoulder_pitch', childFrame: 'servo_07_l_shoulder_roll', axis: 'z', limits: [-1.9, 1.9], stiffness: 5, damping: 0.9, maxForce: 3 },
+  { joint: 'l_elbow', id: 6, bodyA: 'l_upper_arm', bodyB: 'l_forearm', parentFrame: 'servo_07_l_shoulder_roll', childFrame: 'servo_06_l_elbow', axis: 'z', limits: [-2.6, 2.6], stiffness: 4, damping: 0.8, maxForce: 2.5 },
+  { joint: 'r_shoulder_pitch', id: 16, bodyA: 'torso', bodyB: 'r_shoulder_mount', parentFrame: 'tonybot_root', childFrame: 'servo_16_r_shoulder_pitch', axis: 'x', limits: [-2.6, 2.6], stiffness: 5, damping: 0.9, maxForce: 3 },
+  { joint: 'r_shoulder_roll', id: 15, bodyA: 'r_shoulder_mount', bodyB: 'r_upper_arm', parentFrame: 'servo_16_r_shoulder_pitch', childFrame: 'servo_15_r_shoulder_roll', axis: 'z', limits: [-1.9, 1.9], stiffness: 5, damping: 0.9, maxForce: 3 },
+  { joint: 'r_elbow', id: 14, bodyA: 'r_upper_arm', bodyB: 'r_forearm', parentFrame: 'servo_15_r_shoulder_roll', childFrame: 'servo_14_r_elbow', axis: 'z', limits: [-2.6, 2.6], stiffness: 4, damping: 0.8, maxForce: 2.5 },
+];
+
+function aabbOf(frameNodeName, meshName) {
+  const frameIdx = nodeByName.get(frameNodeName)?.index;
+  if (frameIdx === undefined) throw new Error(`Missing frame node ${frameNodeName}`);
+  const worldFrameM = scale(worldTranslation(frameIdx), MODEL_TO_METERS);
+  if (!meshName) {
+    // Hip-yaw carrier: a tiny inert mass roughly at the pivot, no ground collision.
+    return {
+      initialPosition: worldFrameM,
+      collider: {
+        shape: 'box',
+        halfExtents: [0.008, 0.008, 0.008],
+        center: [0, 0, 0],
+        friction: 0.5,
+        restitution: 0,
+        contactsGround: false,
+      },
+    };
+  }
+  const { min, max } = localAabb(meshName);
+  const center = vec3(min.map((v, k) => (v + max[k]) / 2));
+  const halfExtents = vec3(max.map((v, k) => (v - min[k]) / 2));
+  return {
+    initialPosition: worldFrameM,
+    glbFrameNode: frameNodeName,
+    glbVisualMesh: meshName,
+    meshLocalAabbMin: min,
+    meshLocalAabbMax: max,
+    collider: {
+      shape: 'box',
+      halfExtents,
+      center,
+      friction: meshName.includes('foot') ? 0.95 : 0.7,
+      restitution: meshName.includes('foot') ? 0.02 : 0,
+      contactsGround: BODY_DEFS.find((d) => d.mesh === meshName).ground,
+    },
+  };
+}
+
+const bodies = BODY_DEFS.map((d) => ({
+  id: d.id,
+  massKg: d.mass,
+  ...aabbOf(d.frame, d.mesh),
+}));
+
+const joints = JOINT_DEFS.map((d) => {
+  const parentIdx = nodeByName.get(d.parentFrame).index;
+  const childIdx = nodeByName.get(d.childFrame).index;
+  return {
+    joint: d.joint,
+    servoId: d.id,
+    bodyA: d.bodyA,
+    bodyB: d.bodyB,
+    anchorA: vec3(scale(localTranslation(childIdx), MODEL_TO_METERS)),
+    anchorB: [0, 0, 0],
+    axis: d.axis,
+    limitsRad: vec3(d.limits),
+    pd: { stiffness: d.stiffness, damping: d.damping, maxForce: d.maxForce },
+    glbFrameNode: d.childFrame,
+    glbServoLocalTranslationModelUnits: vec3(localTranslation(childIdx)),
+  };
+});
+
+const out = {
+  version: 1,
+  units: 'SI: meters (m), kilograms (kg), seconds (s), newton-meters (N*m), radians (rad)',
+  source: {
+    glb: 'simulator/assets/tonybot_rigged.glb',
+    generator: 'tools/generate-physics-from-glb.mjs',
+    note: '16 servo_XX local translations and 15 mesh_* local AABBs are read verbatim from the GLB and scaled by modelToMeters; colliders are centered on the mesh AABB in the body frame, so visual and physics geometry are zero-offset aligned.',
+  },
+  comments: {
+    modelHeightMeters: 'GLB model height is 1.0 unit; one model unit = 0.38 m.',
+    modelToMeters: 'Multiplier applied to every GLB translation and mesh AABB coordinate.',
+    gravity: 'World gravity vector in m/s^2.',
+    substepsPerFrame: 'Fixed Rapier substeps per rendered frame; fixedDt = 1/(60*substepsPerFrame).',
+    fixedDt: '1/240 s (60 fps x 4 substeps).',
+    bodies: '17 rigid bodies: 15 visual bodies + 2 massless-ish hip_yaw_carrier transition bodies carrying hip_yaw -> hip_roll dual axes.',
+    'bodies[].collider.center': 'Collider center relative to the body frame origin (the servo pivot).',
+    'bodies[].collider.halfExtents': 'Half extents of the box collider, derived from the GLB mesh local AABB.',
+    'bodies[].collider.contactsGround': 'Whether this collider is allowed to contact the ground collider.',
+    'joints[].anchorA': 'Joint anchor in bodyA local frame; equals the child servo pivot translation relative to the parent body frame.',
+    'joints[].limitsRad': 'Mechanical joint limits in radians (per revolute free coordinate).',
+    'joints[].pd': 'Position-motor spring stiffness (N*m/rad), damping (N*m*s/rad) and max torque (N*m).',
+    ground: 'Ground plane contact material.',
+    fallDetection: 'Heuristics for reporting a fall: torso tilt and minimum torso height.',
+  },
+  modelHeightMeters: 0.38,
+  modelToMeters: MODEL_TO_METERS,
+  gravity: [0, -9.81, 0],
+  substepsPerFrame: 4,
+  fixedDt: r6(1 / 240),
+  ground: { friction: 0.95, restitution: 0.02 },
+  fallDetection: { maxTiltDeg: 48, minTorsoHeightMeters: 0.14 },
+  bodies,
+  joints,
+};
+
+fs.mkdirSync(path.dirname(OUT_PATH), { recursive: true });
+fs.writeFileSync(OUT_PATH, `${JSON.stringify(out, null, 2)}\n`, 'utf8');
+const totalMass = bodies.reduce((sum, b) => sum + b.massKg, 0);
+console.log(`Wrote ${OUT_PATH}`);
+console.log(`bodies=${bodies.length} joints=${joints.length} totalMassKg=${r6(totalMass)}`);

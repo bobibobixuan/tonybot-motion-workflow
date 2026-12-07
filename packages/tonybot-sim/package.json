@@ -1,0 +1,36 @@
+{
+  "name": "@avorenq/tonybot-sim",
+  "version": "0.2.0",
+  "description": "Tonybot simulator library: Rapier3D physics, CoM/support stability analysis, .rob parser, timeline and a framework-independent Three.js scene with FK/physics modes.",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/tonybot-sim.cjs",
+  "module": "./dist/tonybot-sim.js",
+  "types": "./dist/types/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/src/index.d.ts",
+      "import": "./dist/tonybot-sim.js",
+      "require": "./dist/tonybot-sim.cjs"
+    }
+  },
+  "files": ["dist", "data", "src"],
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && npm run build:lib",
+    "build:lib": "vite build --mode lib && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "@types/three": "^0.187.0",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.4"
+  }
+}

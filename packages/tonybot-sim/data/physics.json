@@ -1,0 +1,1163 @@
+{
+  "version": 1,
+  "units": "SI: meters (m), kilograms (kg), seconds (s), newton-meters (N*m), radians (rad)",
+  "source": {
+    "glb": "simulator/assets/tonybot_rigged.glb",
+    "generator": "tools/generate-physics-from-glb.mjs",
+    "note": "16 servo_XX local translations and 15 mesh_* local AABBs are read verbatim from the GLB and scaled by modelToMeters; colliders are centered on the mesh AABB in the body frame, so visual and physics geometry are zero-offset aligned."
+  },
+  "comments": {
+    "modelHeightMeters": "GLB model height is 1.0 unit; one model unit = 0.38 m.",
+    "modelToMeters": "Multiplier applied to every GLB translation and mesh AABB coordinate.",
+    "gravity": "World gravity vector in m/s^2.",
+    "substepsPerFrame": "Fixed Rapier substeps per rendered frame; fixedDt = 1/(60*substepsPerFrame).",
+    "fixedDt": "1/240 s (60 fps x 4 substeps).",
+    "bodies": "17 rigid bodies: 15 visual bodies + 2 massless-ish hip_yaw_carrier transition bodies carrying hip_yaw -> hip_roll dual axes.",
+    "bodies[].collider.center": "Collider center relative to the body frame origin (the servo pivot).",
+    "bodies[].collider.halfExtents": "Half extents of the box collider, derived from the GLB mesh local AABB.",
+    "bodies[].collider.contactsGround": "Whether this collider is allowed to contact the ground collider.",
+    "joints[].anchorA": "Joint anchor in bodyA local frame; equals the child servo pivot translation relative to the parent body frame.",
+    "joints[].limitsRad": "Mechanical joint limits in radians (per revolute free coordinate).",
+    "joints[].pd": "Position-motor spring stiffness (N*m/rad), damping (N*m*s/rad) and max torque (N*m).",
+    "ground": "Ground plane contact material.",
+    "fallDetection": "Heuristics for reporting a fall: torso tilt and minimum torso height."
+  },
+  "modelHeightMeters": 0.38,
+  "modelToMeters": 0.38,
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "substepsPerFrame": 4,
+  "fixedDt": 0.004167,
+  "ground": {
+    "friction": 0.95,
+    "restitution": 0.02
+  },
+  "fallDetection": {
+    "maxTiltDeg": 48,
+    "minTorsoHeightMeters": 0.14
+  },
+  "bodies": [
+    {
+      "id": "torso",
+      "massKg": 0.78,
+      "initialPosition": [
+        0,
+        0,
+        0
+      ],
+      "glbFrameNode": "tonybot_root",
+      "glbVisualMesh": "mesh_torso",
+      "meshLocalAabbMin": [
+        -0.062721,
+        0.189605,
+        -0.047668
+      ],
+      "meshLocalAabbMax": [
+        0.062648,
+        0.38,
+        0.040658
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.062685,
+          0.095198,
+          0.044163
+        ],
+        "center": [
+          -0.000037,
+          0.284803,
+          -0.003505
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "r_hip_yaw_carrier",
+      "massKg": 0.03,
+      "initialPosition": [
+        -0.033848500000000004,
+        0.20974024,
+        -0.00381178
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.008,
+          0.008,
+          0.008
+        ],
+        "center": [
+          0,
+          0,
+          0
+        ],
+        "friction": 0.5,
+        "restitution": 0,
+        "contactsGround": false
+      }
+    },
+    {
+      "id": "r_hip_roll",
+      "massKg": 0.05,
+      "initialPosition": [
+        -0.0346085,
+        0.20062252000000003,
+        -0.00305178
+      ],
+      "glbFrameNode": "servo_05_r_hip_roll",
+      "glbVisualMesh": "mesh_r_hip_roll",
+      "meshLocalAabbMin": [
+        -0.026043,
+        -0.019755,
+        -0.023859
+      ],
+      "meshLocalAabbMax": [
+        0.025074,
+        -0.011017,
+        0.025484
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.025558,
+          0.004369,
+          0.024671
+        ],
+        "center": [
+          -0.000485,
+          -0.015386,
+          0.000812
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "r_thigh",
+      "massKg": 0.13,
+      "initialPosition": [
+        -0.03346888,
+        0.16301164,
+        -0.00913026
+      ],
+      "glbFrameNode": "servo_04_r_hip_pitch",
+      "glbVisualMesh": "mesh_r_thigh",
+      "meshLocalAabbMin": [
+        -0.028697,
+        -0.052427,
+        -0.015913
+      ],
+      "meshLocalAabbMax": [
+        0.026581,
+        0.017856,
+        0.051212
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.027639,
+          0.035141,
+          0.033563
+        ],
+        "center": [
+          -0.001058,
+          -0.017286,
+          0.017649
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "r_shin",
+      "massKg": 0.11,
+      "initialPosition": [
+        -0.03308888,
+        0.11210418000000001,
+        0.017843280000000003
+      ],
+      "glbFrameNode": "servo_03_r_knee",
+      "glbVisualMesh": "mesh_r_shin",
+      "meshLocalAabbMin": [
+        -0.02976,
+        -0.053947,
+        -0.039778
+      ],
+      "meshLocalAabbMax": [
+        0.026241,
+        -0.00152,
+        0.016163
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.028001,
+          0.026214,
+          0.027971
+        ],
+        "center": [
+          -0.00176,
+          -0.027734,
+          -0.011808
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "r_foot",
+      "massKg": 0.09,
+      "initialPosition": [
+        -0.0342285,
+        0.06347596000000001,
+        -0.00950988
+      ],
+      "glbFrameNode": "servo_02_r_ankle",
+      "glbVisualMesh": "mesh_r_foot",
+      "meshLocalAabbMin": [
+        -0.053893,
+        -0.063476,
+        -0.046971
+      ],
+      "meshLocalAabbMax": [
+        0.027015,
+        -0.005319,
+        0.065902
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.040454,
+          0.029079,
+          0.056437
+        ],
+        "center": [
+          -0.013439,
+          -0.034398,
+          0.009466
+        ],
+        "friction": 0.95,
+        "restitution": 0.02,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "l_hip_yaw_carrier",
+      "massKg": 0.03,
+      "initialPosition": [
+        0.03263554,
+        0.20974024,
+        -0.00381178
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.008,
+          0.008,
+          0.008
+        ],
+        "center": [
+          0,
+          0,
+          0
+        ],
+        "friction": 0.5,
+        "restitution": 0,
+        "contactsGround": false
+      }
+    },
+    {
+      "id": "l_hip_roll",
+      "massKg": 0.05,
+      "initialPosition": [
+        0.03149592,
+        0.20024252,
+        -0.00305178
+      ],
+      "glbFrameNode": "servo_13_l_hip_roll",
+      "glbVisualMesh": "mesh_l_hip_roll",
+      "meshLocalAabbMin": [
+        -0.022035,
+        -0.019375,
+        -0.023962
+      ],
+      "meshLocalAabbMax": [
+        0.02711,
+        -0.010637,
+        0.024967
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.024572,
+          0.004369,
+          0.024465
+        ],
+        "center": [
+          0.002537,
+          -0.015006,
+          0.000502
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "l_thigh",
+      "massKg": 0.13,
+      "initialPosition": [
+        0.03339554,
+        0.16225164,
+        -0.00837064
+      ],
+      "glbFrameNode": "servo_12_l_hip_pitch",
+      "glbVisualMesh": "mesh_l_thigh",
+      "meshLocalAabbMin": [
+        -0.029209,
+        -0.051667,
+        -0.018095
+      ],
+      "meshLocalAabbMax": [
+        0.026608,
+        0.018615,
+        0.050432
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.027908,
+          0.035141,
+          0.034264
+        ],
+        "center": [
+          -0.0013,
+          -0.016526,
+          0.016168
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "l_shin",
+      "massKg": 0.11,
+      "initialPosition": [
+        0.03301554,
+        0.11172418,
+        0.017842900000000002
+      ],
+      "glbFrameNode": "servo_11_l_knee",
+      "glbVisualMesh": "mesh_l_shin",
+      "meshLocalAabbMin": [
+        -0.02881,
+        -0.053567,
+        -0.039802
+      ],
+      "meshLocalAabbMax": [
+        0.028078,
+        -0.00114,
+        0.016033
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.028444,
+          0.026213,
+          0.027917
+        ],
+        "center": [
+          -0.000366,
+          -0.027353,
+          -0.011884
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "l_foot",
+      "massKg": 0.09,
+      "initialPosition": [
+        0.03339554,
+        0.06385596,
+        -0.00913064
+      ],
+      "glbFrameNode": "servo_10_l_ankle",
+      "glbVisualMesh": "mesh_l_foot",
+      "meshLocalAabbMin": [
+        -0.028342,
+        -0.063856,
+        -0.04737
+      ],
+      "meshLocalAabbMax": [
+        0.052112,
+        -0.005699,
+        0.065632
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.040227,
+          0.029078,
+          0.056501
+        ],
+        "center": [
+          0.011885,
+          -0.034777,
+          0.009131
+        ],
+        "friction": 0.95,
+        "restitution": 0.02,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "l_shoulder_mount",
+      "massKg": 0.04,
+      "initialPosition": [
+        0.05694946,
+        0.27888314,
+        -0.00457178
+      ],
+      "glbFrameNode": "servo_08_l_shoulder_pitch",
+      "glbVisualMesh": "mesh_l_shoulder_mount",
+      "meshLocalAabbMin": [
+        -0.00038,
+        -0.011017,
+        -0.028126
+      ],
+      "meshLocalAabbMax": [
+        0.040133,
+        0.014564,
+        0.02532
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.020257,
+          0.01279,
+          0.026723
+        ],
+        "center": [
+          0.019877,
+          0.001773,
+          -0.001403
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "l_upper_arm",
+      "massKg": 0.07,
+      "initialPosition": [
+        0.08354299999999999,
+        0.27736352,
+        -0.00761102
+      ],
+      "glbFrameNode": "servo_07_l_shoulder_roll",
+      "glbVisualMesh": "mesh_l_upper_arm",
+      "meshLocalAabbMin": [
+        -0.011017,
+        -0.061545,
+        -0.02708
+      ],
+      "meshLocalAabbMax": [
+        0.027886,
+        -0.009498,
+        0.02471
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.019452,
+          0.026024,
+          0.025895
+        ],
+        "center": [
+          0.008435,
+          -0.035521,
+          -0.001185
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "l_forearm",
+      "massKg": 0.06,
+      "initialPosition": [
+        0.09607996,
+        0.21923758000000002,
+        -0.00837102
+      ],
+      "glbFrameNode": "servo_06_l_elbow",
+      "glbVisualMesh": "mesh_l_forearm",
+      "meshLocalAabbMin": [
+        -0.021836,
+        -0.104199,
+        -0.025297
+      ],
+      "meshLocalAabbMax": [
+        0.014288,
+        -0.003419,
+        0.0365
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.018062,
+          0.05039,
+          0.030898
+        ],
+        "center": [
+          -0.003774,
+          -0.053809,
+          0.005601
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "r_shoulder_mount",
+      "massKg": 0.04,
+      "initialPosition": [
+        -0.0570228,
+        0.27850314,
+        -0.00457178
+      ],
+      "glbFrameNode": "servo_16_r_shoulder_pitch",
+      "glbVisualMesh": "mesh_r_shoulder_mount",
+      "meshLocalAabbMin": [
+        -0.041309,
+        -0.010637,
+        -0.028131
+      ],
+      "meshLocalAabbMax": [
+        0.00038,
+        0.017311,
+        0.030689
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.020844,
+          0.013974,
+          0.02941
+        ],
+        "center": [
+          -0.020465,
+          0.003337,
+          0.001279
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "r_upper_arm",
+      "massKg": 0.07,
+      "initialPosition": [
+        -0.08437596000000001,
+        0.27698352,
+        -0.00837102
+      ],
+      "glbFrameNode": "servo_15_r_shoulder_roll",
+      "glbVisualMesh": "mesh_r_upper_arm",
+      "meshLocalAabbMin": [
+        -0.027053,
+        -0.061165,
+        -0.026364
+      ],
+      "meshLocalAabbMax": [
+        0.011777,
+        -0.009118,
+        0.025807
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.019415,
+          0.026023,
+          0.026085
+        ],
+        "center": [
+          -0.007638,
+          -0.035141,
+          -0.000278
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    },
+    {
+      "id": "r_forearm",
+      "massKg": 0.06,
+      "initialPosition": [
+        -0.09919216000000002,
+        0.21923758000000002,
+        -0.00875102
+      ],
+      "glbFrameNode": "servo_14_r_elbow",
+      "glbVisualMesh": "mesh_r_forearm",
+      "meshLocalAabbMin": [
+        -0.011213,
+        -0.1044,
+        -0.024841
+      ],
+      "meshLocalAabbMax": [
+        0.023983,
+        -0.003419,
+        0.036741
+      ],
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.017598,
+          0.050491,
+          0.030791
+        ],
+        "center": [
+          0.006385,
+          -0.05391,
+          0.00595
+        ],
+        "friction": 0.7,
+        "restitution": 0,
+        "contactsGround": true
+      }
+    }
+  ],
+  "joints": [
+    {
+      "joint": "r_hip_yaw",
+      "servoId": 1,
+      "bodyA": "torso",
+      "bodyB": "r_hip_yaw_carrier",
+      "anchorA": [
+        -0.033849,
+        0.20974,
+        -0.003812
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "y",
+      "limitsRad": [
+        -1,
+        1
+      ],
+      "pd": {
+        "stiffness": 9,
+        "damping": 1.6,
+        "maxForce": 5
+      },
+      "glbFrameNode": "servo_01_r_hip_yaw",
+      "glbServoLocalTranslationModelUnits": [
+        -0.089075,
+        0.551948,
+        -0.010031
+      ]
+    },
+    {
+      "joint": "r_hip_roll",
+      "servoId": 5,
+      "bodyA": "r_hip_yaw_carrier",
+      "bodyB": "r_hip_roll",
+      "anchorA": [
+        -0.00076,
+        -0.009118,
+        0.00076
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "z",
+      "limitsRad": [
+        -0.9,
+        0.9
+      ],
+      "pd": {
+        "stiffness": 9,
+        "damping": 1.6,
+        "maxForce": 5
+      },
+      "glbFrameNode": "servo_05_r_hip_roll",
+      "glbServoLocalTranslationModelUnits": [
+        -0.002,
+        -0.023994,
+        0.002
+      ]
+    },
+    {
+      "joint": "r_hip_pitch",
+      "servoId": 4,
+      "bodyA": "r_hip_roll",
+      "bodyB": "r_thigh",
+      "anchorA": [
+        0.00114,
+        -0.037611,
+        -0.006078
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "x",
+      "limitsRad": [
+        -1.3,
+        1.3
+      ],
+      "pd": {
+        "stiffness": 14,
+        "damping": 2.4,
+        "maxForce": 10
+      },
+      "glbFrameNode": "servo_04_r_hip_pitch",
+      "glbServoLocalTranslationModelUnits": [
+        0.002999,
+        -0.098976,
+        -0.015996
+      ]
+    },
+    {
+      "joint": "r_knee",
+      "servoId": 3,
+      "bodyA": "r_thigh",
+      "bodyB": "r_shin",
+      "anchorA": [
+        0.00038,
+        -0.050907,
+        0.026974
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "x",
+      "limitsRad": [
+        -2.5,
+        2.5
+      ],
+      "pd": {
+        "stiffness": 14,
+        "damping": 2.4,
+        "maxForce": 10
+      },
+      "glbFrameNode": "servo_03_r_knee",
+      "glbServoLocalTranslationModelUnits": [
+        0.001,
+        -0.133967,
+        0.070983
+      ]
+    },
+    {
+      "joint": "r_ankle",
+      "servoId": 2,
+      "bodyA": "r_shin",
+      "bodyB": "r_foot",
+      "anchorA": [
+        -0.00114,
+        -0.048628,
+        -0.027353
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "x",
+      "limitsRad": [
+        -1.1,
+        1.1
+      ],
+      "pd": {
+        "stiffness": 12,
+        "damping": 2,
+        "maxForce": 8
+      },
+      "glbFrameNode": "servo_02_r_ankle",
+      "glbServoLocalTranslationModelUnits": [
+        -0.002999,
+        -0.127969,
+        -0.071982
+      ]
+    },
+    {
+      "joint": "l_hip_yaw",
+      "servoId": 9,
+      "bodyA": "torso",
+      "bodyB": "l_hip_yaw_carrier",
+      "anchorA": [
+        0.032636,
+        0.20974,
+        -0.003812
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "y",
+      "limitsRad": [
+        -1,
+        1
+      ],
+      "pd": {
+        "stiffness": 9,
+        "damping": 1.6,
+        "maxForce": 5
+      },
+      "glbFrameNode": "servo_09_l_hip_yaw",
+      "glbServoLocalTranslationModelUnits": [
+        0.085883,
+        0.551948,
+        -0.010031
+      ]
+    },
+    {
+      "joint": "l_hip_roll",
+      "servoId": 13,
+      "bodyA": "l_hip_yaw_carrier",
+      "bodyB": "l_hip_roll",
+      "anchorA": [
+        -0.00114,
+        -0.009498,
+        0.00076
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "z",
+      "limitsRad": [
+        -0.9,
+        0.9
+      ],
+      "pd": {
+        "stiffness": 9,
+        "damping": 1.6,
+        "maxForce": 5
+      },
+      "glbFrameNode": "servo_13_l_hip_roll",
+      "glbServoLocalTranslationModelUnits": [
+        -0.002999,
+        -0.024994,
+        0.002
+      ]
+    },
+    {
+      "joint": "l_hip_pitch",
+      "servoId": 12,
+      "bodyA": "l_hip_roll",
+      "bodyB": "l_thigh",
+      "anchorA": [
+        0.0019,
+        -0.037991,
+        -0.005319
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "x",
+      "limitsRad": [
+        -1.3,
+        1.3
+      ],
+      "pd": {
+        "stiffness": 14,
+        "damping": 2.4,
+        "maxForce": 10
+      },
+      "glbFrameNode": "servo_12_l_hip_pitch",
+      "glbServoLocalTranslationModelUnits": [
+        0.004999,
+        -0.099976,
+        -0.013997
+      ]
+    },
+    {
+      "joint": "l_knee",
+      "servoId": 11,
+      "bodyA": "l_thigh",
+      "bodyB": "l_shin",
+      "anchorA": [
+        -0.00038,
+        -0.050527,
+        0.026214
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "x",
+      "limitsRad": [
+        -2.5,
+        2.5
+      ],
+      "pd": {
+        "stiffness": 14,
+        "damping": 2.4,
+        "maxForce": 10
+      },
+      "glbFrameNode": "servo_11_l_knee",
+      "glbServoLocalTranslationModelUnits": [
+        -0.001,
+        -0.132967,
+        0.068983
+      ]
+    },
+    {
+      "joint": "l_ankle",
+      "servoId": 10,
+      "bodyA": "l_shin",
+      "bodyB": "l_foot",
+      "anchorA": [
+        0.00038,
+        -0.047868,
+        -0.026974
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "x",
+      "limitsRad": [
+        -1.1,
+        1.1
+      ],
+      "pd": {
+        "stiffness": 12,
+        "damping": 2,
+        "maxForce": 8
+      },
+      "glbFrameNode": "servo_10_l_ankle",
+      "glbServoLocalTranslationModelUnits": [
+        0.001,
+        -0.125969,
+        -0.070983
+      ]
+    },
+    {
+      "joint": "l_shoulder_pitch",
+      "servoId": 8,
+      "bodyA": "torso",
+      "bodyB": "l_shoulder_mount",
+      "anchorA": [
+        0.056949,
+        0.278883,
+        -0.004572
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "x",
+      "limitsRad": [
+        -2.6,
+        2.6
+      ],
+      "pd": {
+        "stiffness": 5,
+        "damping": 0.9,
+        "maxForce": 3
+      },
+      "glbFrameNode": "servo_08_l_shoulder_pitch",
+      "glbServoLocalTranslationModelUnits": [
+        0.149867,
+        0.733903,
+        -0.012031
+      ]
+    },
+    {
+      "joint": "l_shoulder_roll",
+      "servoId": 7,
+      "bodyA": "l_shoulder_mount",
+      "bodyB": "l_upper_arm",
+      "anchorA": [
+        0.026594,
+        -0.00152,
+        -0.003039
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "z",
+      "limitsRad": [
+        -1.9,
+        1.9
+      ],
+      "pd": {
+        "stiffness": 5,
+        "damping": 0.9,
+        "maxForce": 3
+      },
+      "glbFrameNode": "servo_07_l_shoulder_roll",
+      "glbServoLocalTranslationModelUnits": [
+        0.069983,
+        -0.003999,
+        -0.007998
+      ]
+    },
+    {
+      "joint": "l_elbow",
+      "servoId": 6,
+      "bodyA": "l_upper_arm",
+      "bodyB": "l_forearm",
+      "anchorA": [
+        0.012537,
+        -0.058126,
+        -0.00076
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "z",
+      "limitsRad": [
+        -2.6,
+        2.6
+      ],
+      "pd": {
+        "stiffness": 4,
+        "damping": 0.8,
+        "maxForce": 2.5
+      },
+      "glbFrameNode": "servo_06_l_elbow",
+      "glbServoLocalTranslationModelUnits": [
+        0.032992,
+        -0.152963,
+        -0.002
+      ]
+    },
+    {
+      "joint": "r_shoulder_pitch",
+      "servoId": 16,
+      "bodyA": "torso",
+      "bodyB": "r_shoulder_mount",
+      "anchorA": [
+        -0.057023,
+        0.278503,
+        -0.004572
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "x",
+      "limitsRad": [
+        -2.6,
+        2.6
+      ],
+      "pd": {
+        "stiffness": 5,
+        "damping": 0.9,
+        "maxForce": 3
+      },
+      "glbFrameNode": "servo_16_r_shoulder_pitch",
+      "glbServoLocalTranslationModelUnits": [
+        -0.15006,
+        0.732903,
+        -0.012031
+      ]
+    },
+    {
+      "joint": "r_shoulder_roll",
+      "servoId": 15,
+      "bodyA": "r_shoulder_mount",
+      "bodyB": "r_upper_arm",
+      "anchorA": [
+        -0.027353,
+        -0.00152,
+        -0.003799
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "z",
+      "limitsRad": [
+        -1.9,
+        1.9
+      ],
+      "pd": {
+        "stiffness": 5,
+        "damping": 0.9,
+        "maxForce": 3
+      },
+      "glbFrameNode": "servo_15_r_shoulder_roll",
+      "glbServoLocalTranslationModelUnits": [
+        -0.071982,
+        -0.003999,
+        -0.009998
+      ]
+    },
+    {
+      "joint": "r_elbow",
+      "servoId": 14,
+      "bodyA": "r_upper_arm",
+      "bodyB": "r_forearm",
+      "anchorA": [
+        -0.014816,
+        -0.057746,
+        -0.00038
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "z",
+      "limitsRad": [
+        -2.6,
+        2.6
+      ],
+      "pd": {
+        "stiffness": 4,
+        "damping": 0.8,
+        "maxForce": 2.5
+      },
+      "glbFrameNode": "servo_14_r_elbow",
+      "glbServoLocalTranslationModelUnits": [
+        -0.03899,
+        -0.151963,
+        -0.001
+      ]
+    }
+  ]
+}

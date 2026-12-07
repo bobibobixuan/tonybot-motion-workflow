@@ -1,0 +1,209 @@
+/**
+ * Shared, DOM-free data contracts for @avorenq/tonybot-sim.
+ *
+ * Units are SI throughout: meters, kilograms, seconds, newton-meters, radians.
+ * Servo channel values are raw 0..1000 counts as used by the Tonybot .rob format.
+ */
+
+export type Vec3 = [number, number, number];
+export type Quat = [number, number, number, number];
+
+/** A pose is the locked 16-channel servo value order (see SERVO_LAYOUT). */
+export type Pose = readonly number[];
+
+/** One decoded .rob frame. `durationMs` comes from the frame header. */
+export interface ActionFrame {
+  duration: number;
+  durationMs?: number;
+  pose: Pose;
+  raw?: Uint8Array;
+}
+
+export interface RobFile {
+  magic: string;
+  tag: string;
+  frameCount: number;
+  frames: ActionFrame[];
+}
+
+export type JointName =
+  | 'r_hip_yaw'
+  | 'r_ankle'
+  | 'r_knee'
+  | 'r_hip_pitch'
+  | 'r_hip_roll'
+  | 'l_elbow'
+  | 'l_shoulder_roll'
+  | 'l_shoulder_pitch'
+  | 'l_hip_yaw'
+  | 'l_ankle'
+  | 'l_knee'
+  | 'l_hip_pitch'
+  | 'l_hip_roll'
+  | 'r_elbow'
+  | 'r_shoulder_roll'
+  | 'r_shoulder_pitch';
+
+export type AxisType = 'yaw_vertical' | 'pitch_lateral' | 'roll_longitudinal';
+export type AxisLetter = 'x' | 'y' | 'z';
+export type ServoGroup = 'r_leg' | 'l_leg' | 'r_arm' | 'l_arm' | 'torso';
+
+/** Static, human-readable + mechanical description of one servo channel. */
+export interface ServoMeta {
+  id: number;
+  channel: number;
+  joint: JointName;
+  labelZh: string;
+  labelEn: string;
+  axisType: AxisType;
+  neutral: number;
+  direction: 1 | -1;
+  testedChange: 'increase' | 'decrease';
+  testedMotionZh: string;
+  motionZh: string;
+  group: ServoGroup;
+  mirrorId: number;
+  /** Physical hinge axis in the model frame ( matches AXIS_BY_JOINT ). */
+  axis: AxisLetter;
+  /** Converts a semantic joint angle to the model's local rotation sign. */
+  visualSign: 1 | -1;
+  limitsRad: [number, number];
+}
+
+/** Renderer modes: forward-kinematics pose vs. Rapier rigid-body simulation. */
+export type SimMode = 'fk' | 'physics';
+
+export interface ColliderDefinition {
+  shape: 'box';
+  halfExtents: Vec3;
+  center: Vec3;
+  friction: number;
+  restitution: number;
+  contactsGround: boolean;
+}
+
+export interface BodyDefinition {
+  id: string;
+  massKg: number;
+  initialPosition: Vec3;
+  glbFrameNode?: string;
+  glbVisualMesh?: string;
+  meshLocalAabbMin?: Vec3;
+  meshLocalAabbMax?: Vec3;
+  collider: ColliderDefinition;
+}
+
+export interface PdParameters {
+  stiffness: number;
+  damping: number;
+  maxForce: number;
+}
+
+export interface JointDefinition {
+  joint: JointName;
+  servoId: number;
+  bodyA: string;
+  bodyB: string;
+  anchorA: Vec3;
+  anchorB: Vec3;
+  axis: AxisLetter;
+  limitsRad: [number, number];
+  pd: PdParameters;
+  glbFrameNode: string;
+  glbServoLocalTranslationModelUnits: Vec3;
+}
+
+/** Full configuration, loaded verbatim from `data/physics.json`. */
+export interface PhysicsConfig {
+  version: number;
+  units: string;
+  source: {
+    glb: string;
+    generator: string;
+    note: string;
+  };
+  comments: Record<string, string>;
+  modelHeightMeters: number;
+  modelToMeters: number;
+  gravity: Vec3;
+  substepsPerFrame: number;
+  fixedDt: number;
+  ground: { friction: number; restitution: number };
+  fallDetection: {
+    maxTiltDeg: number;
+    minTorsoHeightMeters: number;
+    /** Default true: a detected fall disengages all servo motors. Set false
+     *  to keep motors powered for ground-recovery experiments (push-ups, ...). */
+    cutMotorsOnFall?: boolean;
+  };
+  bodies: BodyDefinition[];
+  joints: JointDefinition[];
+}
+
+/** Partial override accepted by `TonybotPhysicsEngine.updateConfig`. */
+export interface PhysicsConfigPatch {
+  gravity?: Vec3;
+  ground?: Partial<PhysicsConfig['ground']>;
+  fallDetection?: Partial<PhysicsConfig['fallDetection']>;
+  substepsPerFrame?: number;
+  /** Per-joint PD overrides keyed by joint name. */
+  pd?: Partial<Record<JointName, Partial<PdParameters>>>;
+  /** Global multiplier applied to every joint stiffness. */
+  stiffnessScale?: number;
+  /** Global multiplier applied to every joint damping. */
+  dampingScale?: number;
+}
+
+/** World-space pose of a single rigid body. */
+export interface BodyTransform {
+  id: string;
+  position: Vec3;
+  quaternion: Quat;
+}
+
+/** Relative joint angle telemetry (model/semantic convention). */
+export interface JointTelemetry {
+  joint: JointName;
+  targetRad: number;
+  currentRad: number;
+  errorRad: number;
+}
+
+/**
+ * Quasi-static stability analysis. `relativeScore` is a normalized 0..1
+ * reference value for the simulator UI only — it is NOT a real-machine
+ * safety certification.
+ */
+export interface StabilityReport {
+  com: Vec3;
+  comGround: [number, number];
+  supportPolygon: [number, number][];
+  /** Signed distance from CoM projection to the support boundary:
+   *  positive inside, negative outside. Meters. */
+  stabilityMarginMeters: number;
+  /** Simulator-only reference score, NOT a real-machine safety certification. */
+  relativeScore: number;
+  groundedFeet: ('r_foot' | 'l_foot')[];
+  totalMassKg: number;
+  isStable: boolean;
+}
+
+export interface PhysicsTelemetry {
+  timeSeconds: number;
+  substeps: number;
+  fallen: boolean;
+  torsoTiltDeg: number;
+  torsoPitchDeg: number;
+  torsoRollDeg: number;
+  torsoHeightMeters: number;
+  feetGrounded: ('r_foot' | 'l_foot')[];
+  joints: JointTelemetry[];
+  stability: StabilityReport;
+}
+
+export interface TimelineOptions {
+  loop?: boolean;
+  speed?: number;
+  /** Treat ActionFrame.duration as milliseconds (true, default) or seconds. */
+  durationInMilliseconds?: boolean;
+}

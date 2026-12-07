@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "outDir": "./dist/types",
+    "rootDir": "."
+  },
+  "include": ["src/**/*.ts", "data/**/*.json"],
+  "exclude": ["node_modules", "dist", "dist-demo", "tests", "vite.config.ts", "src/workbench/**"]
+}
