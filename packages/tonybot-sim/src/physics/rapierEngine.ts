@@ -30,6 +30,7 @@ import type {
   Vec3,
 } from '../types.ts';
 import { analyzeStability, type StabilityBodyState } from './stability.ts';
+import { detectSelfCollisions } from './selfCollision.ts';
 
 const FIXED_DT = 1 / 240;
 const MAX_STEP_SECONDS = 0.1; // guard against tab-switch time jumps
@@ -43,10 +44,39 @@ const SERVO_ARMATURE_INERTIA = 1e-4;
 const LEG_SERVO_SPEED_RAD_S = 5.2;
 const ARM_SERVO_SPEED_RAD_S = 7.3;
 const GROUND_MEMBERSHIP = 0x0001;
-const ROBOT_MEMBERSHIP = 0x0002;
+const TORSO_MEMBERSHIP  = 0x0002;
+const MOUNT_MEMBERSHIP  = 0x0004;
+const L_ARM_MEMBERSHIP  = 0x0008;
+const R_ARM_MEMBERSHIP  = 0x0010;
+const L_LEG_MEMBERSHIP  = 0x0020;
+const R_LEG_MEMBERSHIP  = 0x0040;
 const GROUND_FILTER = 0xffff;
-const ROBOT_FILTER = 0x0001;
 const collisionGroups = (membership: number, filter: number) => ((membership << 16) | filter) >>> 0;
+
+function bodyCollisionMask(bodyId: string, contactsGround: boolean, enableSelfCollision: boolean): number {
+  const groundBit = contactsGround ? GROUND_MEMBERSHIP : 0;
+  if (!enableSelfCollision || !contactsGround) {
+    return collisionGroups(TORSO_MEMBERSHIP, groundBit);
+  }
+  // Non-adjacent limb groups physically block each other (hands vs legs, L-arm vs R-arm, L-leg vs R-leg)
+  // while parent/child hinge chains remain collision-free.
+  if (bodyId === 'l_forearm' || bodyId === 'l_upper_arm') {
+    return collisionGroups(L_ARM_MEMBERSHIP, groundBit | R_ARM_MEMBERSHIP | L_LEG_MEMBERSHIP | R_LEG_MEMBERSHIP);
+  }
+  if (bodyId === 'r_forearm' || bodyId === 'r_upper_arm') {
+    return collisionGroups(R_ARM_MEMBERSHIP, groundBit | L_ARM_MEMBERSHIP | L_LEG_MEMBERSHIP | R_LEG_MEMBERSHIP);
+  }
+  if (bodyId === 'l_thigh' || bodyId === 'l_shin' || bodyId === 'l_foot') {
+    return collisionGroups(L_LEG_MEMBERSHIP, groundBit | L_ARM_MEMBERSHIP | R_ARM_MEMBERSHIP | R_LEG_MEMBERSHIP);
+  }
+  if (bodyId === 'r_thigh' || bodyId === 'r_shin' || bodyId === 'r_foot') {
+    return collisionGroups(R_LEG_MEMBERSHIP, groundBit | L_ARM_MEMBERSHIP | R_ARM_MEMBERSHIP | L_LEG_MEMBERSHIP);
+  }
+  if (bodyId === 'torso') {
+    return collisionGroups(TORSO_MEMBERSHIP, groundBit);
+  }
+  return collisionGroups(MOUNT_MEMBERSHIP, groundBit);
+}
 
 const DEFAULT_SERVO_HOLD: ServoHoldConfig = {
   enabled: false,
@@ -171,6 +201,7 @@ export class TonybotPhysicsEngine {
   private motorsDisabled = false;
   /** Configurable in `fallDetection.cutMotorsOnFall` (default true). */
   private cutMotorsOnFall = true;
+  private selfCollisionEnabled = true;
   private telemetry!: PhysicsTelemetry;
   private disposed = false;
 
@@ -247,14 +278,14 @@ export class TonybotPhysicsEngine {
         .setCanSleep(false);
       const body = this.world.createRigidBody(bodyDesc);
 
-      const contactFilter = def.collider.contactsGround === false ? 0x0000 : ROBOT_FILTER;
+      const groups = bodyCollisionMask(def.id, def.collider.contactsGround !== false, this.selfCollisionEnabled);
       const colliderDesc = RAPIER.ColliderDesc.cuboid(hx, hy, hz)
         .setTranslation(center[0], center[1], center[2])
         .setFriction(def.collider.friction)
         .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setRestitution(def.collider.restitution)
         .setDensity(0)
-        .setCollisionGroups(collisionGroups(ROBOT_MEMBERSHIP, contactFilter));
+        .setCollisionGroups(groups);
       const collider = this.world.createCollider(colliderDesc, body);
       this.records.set(def.id, { def, body, collider });
     }
@@ -450,6 +481,14 @@ export class TonybotPhysicsEngine {
     if (patch.servoHold) {
       this.servoHold = { ...this.servoHold, ...patch.servoHold };
     }
+    if (patch.selfCollision !== undefined && patch.selfCollision !== this.selfCollisionEnabled) {
+      this.selfCollisionEnabled = patch.selfCollision;
+      for (const rec of this.records.values()) {
+        rec.collider.setCollisionGroups(
+          bodyCollisionMask(rec.def.id, rec.def.collider.contactsGround !== false, this.selfCollisionEnabled),
+        );
+      }
+    }
   }
 
   getBodyTransforms(): BodyTransform[] {
@@ -619,6 +658,17 @@ export class TonybotPhysicsEngine {
       }
     }
 
+    const selfCollisions = detectSelfCollisions(this.config.bodies, transforms, {
+      marginMeters: 0.002,
+      minPenetrationMeters: 0.002,
+    });
+    let maxSelfPenetrationMeters = 0;
+    for (const h of selfCollisions) {
+      if (h.penetrationMeters > maxSelfPenetrationMeters) {
+        maxSelfPenetrationMeters = h.penetrationMeters;
+      }
+    }
+
     this.telemetry = {
       timeSeconds: this.timeSeconds,
       substeps: this.substeps,
@@ -635,6 +685,8 @@ export class TonybotPhysicsEngine {
       gravity: [...this.config.gravity] as Vec3,
       groundFriction: this.config.ground.friction,
       maxJointError,
+      selfCollisions,
+      maxSelfPenetrationMeters,
     };
   }
 }

@@ -14,6 +14,7 @@
  *   --loops <num>     Number of consecutive cycles to simulate (default 1)
  *   --settle <sec>    Extra post-action settle duration in seconds (default 0.6)
  *   --strict-hardware Fail if any frame exceeds official aluminum-bracket envelope
+ *   --max-clip <mm>   Max allowed non-adjacent OBB self-collision depth in mm (default 4.0)
  *   --sim2real        Run 6-case Sim-to-Real domain-randomization stress matrix
  *                     (nominal, 2x loop, low-friction tile μ=0.45, 80% battery/stiffness,
  *                      1.2x inertia speed, and 1.5° sloped-floor perturbation)
@@ -38,6 +39,7 @@ function parseArgs(argv) {
     loops: 1,
     settle: 0.6,
     strictHardware: false,
+    maxClipMm: 4.0,
     sim2real: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -46,6 +48,7 @@ function parseArgs(argv) {
     else if (arg === '--trace') opts.trace = true;
     else if (arg === '--json') opts.json = true;
     else if (arg === '--strict-hardware') opts.strictHardware = true;
+    else if (arg === '--max-clip') opts.maxClipMm = Number(argv[++i]);
     else if (arg === '--sim2real') opts.sim2real = true;
     else if (arg === '--out') opts.out = argv[++i];
     else if (arg === '--speed') opts.speed = Number(argv[++i]);
@@ -202,6 +205,10 @@ async function main() {
         let firstFallTime = null;
         let firstFallFrame = null;
         let firstFallDetail = null;
+        let maxSelfCollisionMm = 0;
+        let selfCollisionSteps = 0;
+        let worstSelfCollision = null;
+        const selfCollisionPairs = new Map();
         let maxJointError = { servoId: 1, joint: 'r_ankle_roll', errorDeg: 0, time: 0 };
 
         for (let step = 0; step < totalSteps; step++) {
@@ -254,6 +261,25 @@ async function main() {
               time: Number(t.toFixed(2)),
             };
           }
+          if (tel.selfCollisions && tel.selfCollisions.length > 0) {
+            let stepSevere = false;
+            for (const h of tel.selfCollisions) {
+              const mm = h.penetrationMeters * 1000;
+              if (mm > opts.maxClipMm) stepSevere = true;
+              const key = `${h.bodyA}<->${h.bodyB}`;
+              if (mm > (selfCollisionPairs.get(key) ?? 0)) selfCollisionPairs.set(key, mm);
+              if (mm > maxSelfCollisionMm) {
+                maxSelfCollisionMm = mm;
+                worstSelfCollision = {
+                  pair: key,
+                  mm: Number(mm.toFixed(1)),
+                  frame: timeline.currentFrameIndex,
+                  time: Number(t.toFixed(2)),
+                };
+              }
+            }
+            if (stepSevere) selfCollisionSteps++;
+          }
 
           if (recordTrace && nextFrameIdx < frameEnds.length && t >= frameEnds[nextFrameIdx] - 1e-6) {
             const i = nextFrameIdx++;
@@ -276,8 +302,10 @@ async function main() {
         const finite = engine.getBodyTransforms().every(
           (b) => b.position.every(Number.isFinite) && b.quaternion.every(Number.isFinite),
         );
+        const selfCollisionOk = maxSelfCollisionMm <= opts.maxClipMm;
         const passed = finite
           && staticErrors.length === 0
+          && selfCollisionOk
           && !end.fallen
           && end.feetGrounded.length === 2
           && end.torsoTiltDeg < 10
@@ -310,6 +338,15 @@ async function main() {
             leftFootOnlySeconds: Number(leftFootOnlySeconds.toFixed(2)),
             rightFootOnlySeconds: Number(rightFootOnlySeconds.toFixed(2)),
             maxFootLiftCm: Number(maxFootLiftCm.toFixed(1)),
+            maxSelfCollisionMm: Number(maxSelfCollisionMm.toFixed(1)),
+            selfCollisionOk,
+            selfCollisionSteps,
+            worstSelfCollision,
+            selfCollisionSummary: [...selfCollisionPairs.entries()]
+              .filter(([, mm]) => mm > opts.maxClipMm)
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 6)
+              .map(([pair, mm]) => `${pair}(${mm.toFixed(1)}mm)`),
             hardwareEnvelopeOk: hwCheck.ok,
             maxJointError,
           },
@@ -385,7 +422,10 @@ async function main() {
       console.log(`  endTilt=${m.endTiltDeg}° endPitch=${m.endPitchDeg}° endDrift=${m.endDriftCm}cm endFeet=[${m.endFeet.join(',')}] endFallen=${m.endFallen}`);
       console.log(`  maxTilt=${m.maxTiltDeg}° pitch=[${m.pitchRangeDeg[0]}°, ${m.pitchRangeDeg[1]}°] roll=[${m.rollRangeDeg[0]}°, ${m.rollRangeDeg[1]}°] minMargin=${m.minMarginMm}mm`);
       console.log(`  maxComY=${m.maxComYCm}cm maxSpeed=${m.maxComSpeedCmS}cm/s singleFoot=${m.singleFootSeconds}s (L=${m.leftFootOnlySeconds}s R=${m.rightFootOnlySeconds}s, lift=${m.maxFootLiftCm}cm) airborne=${m.airborneSeconds}s hwOk=${m.hardwareEnvelopeOk}`);
-      console.log(`  maxJointError=ID${m.maxJointError.servoId}(${m.maxJointError.joint}) ${m.maxJointError.errorDeg}° @${m.maxJointError.time}s`);
+      console.log(`  selfCollision=${m.maxSelfCollisionMm}mm (ok=${m.selfCollisionOk}${m.worstSelfCollision ? `, worst=${m.worstSelfCollision.pair}@f${m.worstSelfCollision.frame}(${m.worstSelfCollision.time}s)` : ''}) maxJointError=ID${m.maxJointError.servoId}(${m.maxJointError.joint}) ${m.maxJointError.errorDeg}° @${m.maxJointError.time}s`);
+      if (m.selfCollisionSummary && m.selfCollisionSummary.length > 0) {
+        console.log(`  CLIPPING PAIRS (>${opts.maxClipMm}mm): ${m.selfCollisionSummary.join(', ')}`);
+      }
       if (m.everFallen) {
         const d = m.firstFallDetail;
         console.log(

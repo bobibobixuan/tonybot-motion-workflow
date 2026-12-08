@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { DEFAULT_PHYSICS_CONFIG } from '../config.ts';
-import type { BodyTransform, StabilityReport, Vec3 } from '../types.ts';
+import type { BodyTransform, SelfCollisionHit, StabilityReport, Vec3 } from '../types.ts';
 
 const MAX_POLYGON_POINTS = 32;
 const MAX_TRAIL_POINTS = 150;
@@ -39,6 +39,7 @@ export interface OverlayUpdateExtras {
   gravity?: Vec3;
   comVelocity?: Vec3;
   bodyTransforms?: readonly BodyTransform[];
+  selfCollisions?: readonly SelfCollisionHit[];
 }
 
 export class PhysicsOverlay extends THREE.Group {
@@ -69,9 +70,11 @@ export class PhysicsOverlay extends THREE.Group {
   // Gravity vector arrow originating at 3D CoM
   private readonly gravityArrow: THREE.ArrowHelper;
 
-  // Optional 17-body wireframe collider visualization
+  // Optional 17-body wireframe collider visualization + auto red highlight on self-collision
   private readonly colliderGroup = new THREE.Group();
   private readonly colliderMeshes = new Map<string, THREE.LineSegments>();
+  private readonly colliderNormalMaterial: THREE.LineBasicMaterial;
+  private readonly colliderHitMaterial: THREE.LineBasicMaterial;
 
   private readonly scratchDir = new THREE.Vector3();
   private readonly scratchOrigin = new THREE.Vector3();
@@ -203,18 +206,22 @@ export class PhysicsOverlay extends THREE.Group {
     this.add(this.gravityArrow);
 
     // 17-body collider wireframes (allocated once, scaled in update)
-    const colliderMaterial = new THREE.LineBasicMaterial({
+    this.colliderNormalMaterial = new THREE.LineBasicMaterial({
       color: 0x64d2ff, transparent: true, opacity: 0.48, depthWrite: false,
+    });
+    this.colliderHitMaterial = new THREE.LineBasicMaterial({
+      color: RED, transparent: true, opacity: 0.96, depthWrite: false,
     });
     const unitBoxEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(2, 2, 2));
     for (const def of DEFAULT_PHYSICS_CONFIG.bodies) {
       if (def.collider.contactsGround === false) continue;
-      const wire = new THREE.LineSegments(unitBoxEdges, colliderMaterial);
+      const wire = new THREE.LineSegments(unitBoxEdges, this.colliderNormalMaterial);
       wire.frustumCulled = false;
       this.colliderMeshes.set(def.id, wire);
       this.colliderGroup.add(wire);
     }
-    this.colliderGroup.visible = false;
+    this.colliderGroup.visible = true;
+    for (const wire of this.colliderMeshes.values()) wire.visible = false;
     this.add(this.colliderGroup);
   }
 
@@ -223,7 +230,10 @@ export class PhysicsOverlay extends THREE.Group {
     this.comGroup.visible = this.overlayLayers.com;
     this.trailGroup.visible = this.overlayLayers.trail;
     this.gravityArrow.visible = this.overlayLayers.gravity;
-    this.colliderGroup.visible = this.overlayLayers.colliders;
+    for (const wire of this.colliderMeshes.values()) {
+      wire.visible = this.overlayLayers.colliders;
+      wire.material = this.colliderNormalMaterial;
+    }
     if (!this.overlayLayers.trail) this.clearTrail();
   }
 
@@ -388,13 +398,26 @@ export class PhysicsOverlay extends THREE.Group {
       }
     }
 
-    // Rigid-body collider wireframes
-    if (this.overlayLayers.colliders && extras.bodyTransforms) {
+    // Rigid-body collider wireframes + automatic bright-red self-collision highlight
+    const collidingIds = new Set<string>();
+    if (extras.selfCollisions) {
+      for (const hit of extras.selfCollisions) {
+        if (hit.penetrationMeters >= 0.004) {
+          collidingIds.add(hit.bodyA);
+          collidingIds.add(hit.bodyB);
+        }
+      }
+    }
+    if ((this.overlayLayers.colliders || collidingIds.size > 0) && extras.bodyTransforms) {
       const byId = new Map(extras.bodyTransforms.map((t) => [t.id, t]));
       for (const def of DEFAULT_PHYSICS_CONFIG.bodies) {
         const wire = this.colliderMeshes.get(def.id);
         const tf = byId.get(def.id);
         if (!wire || !tf) continue;
+        const isHit = collidingIds.has(def.id);
+        wire.visible = this.overlayLayers.colliders || isHit;
+        if (!wire.visible) continue;
+        wire.material = isHit ? this.colliderHitMaterial : this.colliderNormalMaterial;
         this.scratchQuat.set(tf.quaternion[0], tf.quaternion[1], tf.quaternion[2], tf.quaternion[3]);
         this.scratchOffset.set(def.collider.center[0], def.collider.center[1], def.collider.center[2])
           .applyQuaternion(this.scratchQuat);
@@ -410,6 +433,8 @@ export class PhysicsOverlay extends THREE.Group {
           def.collider.halfExtents[2] * scale,
         );
       }
+    } else {
+      for (const wire of this.colliderMeshes.values()) wire.visible = false;
     }
   }
 

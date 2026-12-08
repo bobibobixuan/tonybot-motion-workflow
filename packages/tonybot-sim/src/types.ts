@@ -198,6 +198,16 @@ export interface PhysicsConfigPatch {
   dampingScale?: number;
   /** Closed-loop servo hold (off by default). */
   servoHold?: Partial<ServoHoldConfig>;
+  /** Enable physical Rapier3D self-collision between non-adjacent limb groups (default true). */
+  selfCollision?: boolean;
+}
+
+/** Exact 3D OBB self-collision hit between two non-adjacent robot bodies. */
+export interface SelfCollisionHit {
+  bodyA: string;
+  bodyB: string;
+  penetrationMeters: number;
+  midpoint: Vec3;
 }
 
 /** World-space pose of a single rigid body. */
@@ -255,6 +265,10 @@ export interface PhysicsTelemetry {
   groundFriction: number;
   /** Joint with the largest current tracking error. */
   maxJointError: { joint: JointName; servoId: number; errorDeg: number };
+  /** Active non-adjacent self-collision hits detected via 3D OBB SAT. */
+  selfCollisions: SelfCollisionHit[];
+  /** Peak penetration depth (meters) across active self-collision pairs (0 if clean). */
+  maxSelfPenetrationMeters: number;
 }
 
 export interface TimelineOptions {

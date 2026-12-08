@@ -106,12 +106,14 @@ node .agents/skills/tonybot-action-dev/scripts/sim-action.mjs path/to/floor.json
 - **单脚深蹲出现「伪双脚」触地（`--trace` 蹲底显示 `[r_foot,l_foot]`）**：减小躯干前倾改由前伸双臂配平，同时把摆动腿紧收高抬（`hipPitch = -62°, knee = +88°, ankle = -36°`），重跑 `--trace` 确认全程严格单脚且 `lift >= 6 cm`。
 - **总倾角触发默认 `48°` 跌倒断电**：若为直立高难燕式平衡，将 `torsoPitchDeg` 控在 `38°–43°`（实测总倾角 `~44° < 48°`），即可在工作台默认开启「倒地自动断电」时无缝播放。
 
-### 4. 编译 ACT-40 `.rob` 与 `rob_safety.py` 复检
+### 4. 编译 ACT-40 `.rob`、零穿模硬门禁与 `rob_safety.py` 复检
 ```powershell
 cd tools/python
 python rob_safety.py "../../custom-actions/<动作名>.rob" --actions-dir "../../python-toolkit/动作"
 ```
-- **硬性验收线**：`0` 关节范围越界（`joint_range`）、`0` 帧间超速跳变（`joint_delta`）、帧数 `≤ 510`、每帧 `duration ≥ 80 ms`，且 `sim-action.mjs --strict-hardware --sim2real` 全绿。
+- **硬性验收线**：
+  1. **零肢体自碰撞（0 穿模防卡死）**：`sim-action.mjs` 默认以 3D OBB SAT 对全部非相邻肢体做逐帧穿透检测，且物理引擎开启非相邻肢体（手臂↔双腿、左臂↔右臂、左腿↔右腿）真实碰撞阻挡。任何超过 `4.0 mm`（可通过 `--max-clip` 调整）的穿透直接判 `[FAIL]` 并打印精确穿模对与帧号，**严禁跳过**！
+  2. **硬件安全包络**：`0` 关节范围越界（`joint_range`）、`0` 帧间超速跳变（`joint_delta`）、帧数 `≤ 510`、每帧 `duration ≥ 80 ms`，且 `sim-action.mjs --strict-hardware --sim2real` 全绿。
 - **关于 `semantic` 提示**：`rob_safety.py` 的旧语义分类器仅含 14 个传统站立/格斗锚点，原创单脚体操或滚翻动作触发 `semantic` 类提示属预期现象，需在交付报告中如实注明。
 
 ### 5. 工作台可视化与实机 Sim-to-Real 对照诊断

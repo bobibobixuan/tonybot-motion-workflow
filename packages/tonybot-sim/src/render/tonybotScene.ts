@@ -25,6 +25,7 @@ import {
 } from '../rig/glbRig.ts';
 import { TonybotPhysicsEngine } from '../physics/rapierEngine.ts';
 import { analyzeStability, type StabilityBodyState } from '../physics/stability.ts';
+import { detectSelfCollisions } from '../physics/selfCollision.ts';
 import { computeSupportFootAlignment, type FootGroundState, type FkGroundAlignMode } from './fkGroundAlign.ts';
 import { PhysicsOverlay, type OverlayLayers } from './physicsOverlay.ts';
 import type {
@@ -500,6 +501,10 @@ export class TonybotScene {
       this.overlay.update(report, this.metersToVisual, footPositions, {
         gravity: cfg.gravity,
         bodyTransforms,
+        selfCollisions: detectSelfCollisions(cfg.bodies, bodyTransforms, {
+          marginMeters: 0.002,
+          minPenetrationMeters: 0.002,
+        }),
       });
     }
   }
@@ -539,6 +544,7 @@ export class TonybotScene {
         gravity: telemetry.gravity,
         comVelocity: telemetry.comVelocity,
         bodyTransforms: transforms,
+        selfCollisions: telemetry.selfCollisions,
       });
     }
   }

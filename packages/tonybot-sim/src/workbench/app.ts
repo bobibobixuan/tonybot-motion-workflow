@@ -202,6 +202,10 @@ const TEMPLATE = `
         <div class="metric-val" id="pm-friction">μ = 0.95</div>
       </div>
 
+      <div class="metric-row" data-metric="collision">
+        <div class="metric-label"><span>肢体自碰撞 / 穿模</span><span class="sub" id="pm-col-count">0 对</span></div>
+        <div class="metric-val ok" id="pm-collision">无穿模</div>
+      </div>
       <div class="metric-row hidden" data-metric="servo">
         <div class="metric-label"><span>最大舵机误差 & 帧</span><span class="sub" id="pm-frame">f00/01</span></div>
         <div class="metric-val" id="pm-servo-err">--</div>
@@ -433,6 +437,8 @@ export function mountWorkbench(root: HTMLElement): void {
   const pmMass = el<HTMLElement>(root, '#pm-mass');
   const pmServoErr = el<HTMLElement>(root, '#pm-servo-err');
   const pmFrame = el<HTMLElement>(root, '#pm-frame');
+  const pmCollision = el<HTMLElement>(root, '#pm-collision');
+  const pmColCount = el<HTMLElement>(root, '#pm-col-count');
 
   function updateEnvReadouts(): void {
     const gAbs = Math.abs(lastGravityY);
@@ -618,6 +624,17 @@ export function mountWorkbench(root: HTMLElement): void {
     const worst = telemetry.maxJointError;
     pmServoErr.textContent = `ID${worst.servoId} ${worst.errorDeg >= 0 ? '+' : ''}${worst.errorDeg.toFixed(1)}°`;
     pmServoErr.className = `metric-val ${Math.abs(worst.errorDeg) > 10 ? 'warn' : ''}`;
+    const severeHits = telemetry.selfCollisions.filter((h) => h.penetrationMeters >= 0.004);
+    if (severeHits.length > 0) {
+      const top = severeHits.reduce((a, b) => (b.penetrationMeters > a.penetrationMeters ? b : a));
+      pmColCount.textContent = `${severeHits.length} 对穿模`;
+      pmCollision.textContent = `${top.bodyA}↔${top.bodyB} ${(top.penetrationMeters * 1000).toFixed(1)}mm`;
+      pmCollision.className = 'metric-val danger';
+    } else {
+      pmColCount.textContent = '0 对';
+      pmCollision.textContent = '无穿模';
+      pmCollision.className = 'metric-val ok';
+    }
     updateFrameReadout();
     drawComRadar(telemetry.stability, telemetry.comVelocity);
 

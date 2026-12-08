@@ -3,6 +3,7 @@ export * from './config.ts';
 export * from './robParser.ts';
 export * from './timeline.ts';
 export * from './physics/stability.ts';
+export * from './physics/selfCollision.ts';
 export * from './physics/rapierEngine.ts';
 export * from './rig/glbRig.ts';
 export * from './render/physicsOverlay.ts';
