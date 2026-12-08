@@ -453,7 +453,7 @@ def print_envelope(envelope):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("target", help="plain ACT-40 file to audit")
-    parser.add_argument("--actions-dir", default=r"c:\mycode\bot\动作")
+    parser.add_argument("--actions-dir", default=None)
     args = parser.parse_args()
 
     envelope, result = audit_plain_file(args.target, actions_dir=args.actions_dir, ignore_paths=[args.target])

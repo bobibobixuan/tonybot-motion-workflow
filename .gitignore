@@ -1,13 +1,31 @@
-.venv/
+# Dependencies & build artifacts
+node_modules/
+dist/
+dist-demo/
+dist-lib/
+build/
+release/
+target/
+*.exe
+*.msi
+*.dmg
+*.AppImage
+*.apk
+*.zip
+*.7z
+
+# Python
 __pycache__/
 *.py[cod]
-*.pyo
-*.pyd
+.venv/
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.uv-cache/
-.uvcache/
-Thumbs.db
+
+# Agent / IDE / runtime scratch
+.codegraph/
+.playwright-mcp/
+.reasonix/
 .DS_Store
-.claude/
+Thumbs.db
+*.log
+tmp-*
+simulator-screenshot.png
