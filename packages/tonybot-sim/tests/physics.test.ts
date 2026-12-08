@@ -544,6 +544,73 @@ describe('official actions — real physics regression', () => {
     }
   });
 
+  it('8号仰卧起坐: curls torso up on both sit-up reps while legs stay low, then bridges back to standing', async () => {
+    const action = loadOfficialAction(8);
+    const engine = await TonybotPhysicsEngine.create({
+      fallDetection: { maxTiltDeg: 48, minTorsoHeightMeters: 0.14, cutMotorsOnFall: false },
+    });
+    const rotate = (q: readonly [number, number, number, number], v: readonly [number, number, number]) => {
+      const [x, y, z, w] = q;
+      const tx = 2 * (y * v[2] - z * v[1]);
+      const ty = 2 * (z * v[0] - x * v[2]);
+      const tz = 2 * (x * v[1] - y * v[0]);
+      return [
+        v[0] + w * tx + (y * tz - z * ty),
+        v[1] + w * ty + (z * tx - x * tz),
+        v[2] + w * tz + (x * ty - y * tx),
+      ] as const;
+    };
+    try {
+      engine.setTargetPose(STAND_POSE);
+      simulate(engine, 0.5);
+
+      const timeline = new PoseTimeline(action.frames, {
+        loop: false,
+        speed: 1,
+        initialPose: STAND_POSE,
+      });
+      const totalSeconds = timeline.durationSeconds;
+      const steps = Math.ceil((totalSeconds + 0.5) / FIXED_DT);
+
+      let rep1PeakHeadY = 0;
+      let rep2PeakHeadY = 0;
+      let rep1HeelYAtPeak = Infinity;
+
+      for (let i = 0; i < steps; i++) {
+        const t = i * FIXED_DT;
+        engine.setTargetPose(t <= totalSeconds ? timeline.update(FIXED_DT) : action.frames[action.frames.length - 1].pose);
+        engine.step(FIXED_DT);
+        if ((t >= 4.5 && t <= 5.05) || (t >= 5.4 && t <= 5.95)) {
+          const tfs = engine.getBodyTransforms();
+          const torso = tfs.find((b) => b.id === 'torso')!;
+          const foot = tfs.find((b) => b.id === 'l_foot')!;
+          const headY = torso.position[1] + rotate(torso.quaternion, [0, 0.36, 0])[1];
+          const heelY = foot.position[1] + rotate(foot.quaternion, [0, -0.064, -0.047])[1];
+          if (t <= 5.05 && headY > rep1PeakHeadY) {
+            rep1PeakHeadY = headY;
+            rep1HeelYAtPeak = heelY;
+          } else if (t >= 5.4 && headY > rep2PeakHeadY) {
+            rep2PeakHeadY = headY;
+          }
+        }
+      }
+
+      const end = engine.getTelemetry();
+      expectFinite(engine, action.name);
+      // Both sit-up reps must genuinely lift the head/torso (> 11 cm vs ~4.8 cm lying flat)
+      // rather than kicking the legs into the air (heel stays low < 4 cm).
+      expect(rep1PeakHeadY).toBeGreaterThan(0.11);
+      expect(rep2PeakHeadY).toBeGreaterThan(0.11);
+      expect(rep1HeelYAtPeak).toBeLessThan(0.04);
+      // Bridges back onto both feet and stands upright.
+      expect(end.fallen).toBe(false);
+      expect(end.feetGrounded).toEqual(['r_foot', 'l_foot']);
+      expect(end.torsoTiltDeg).toBeLessThan(8);
+    } finally {
+      engine.dispose();
+    }
+  });
+
   it('an upward impulse really lifts both feet off the ground and gravity lands them again', async () => {
     await withSettledEngine((engine) => {
       // No magnets, welds or "god hand" springs: a free rigid-body impulse.
