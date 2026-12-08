@@ -43,7 +43,7 @@
   "bodies": [
     {
       "id": "torso",
-      "massKg": 0.62,
+      "massKg": 0.5,
       "initialPosition": [
         0,
         0,
@@ -69,7 +69,7 @@
           0.044163
         ],
         "center": [
-          -0.000037,
+          -3.7e-05,
           0.284803,
           -0.003505
         ],
@@ -78,14 +78,14 @@
         "contactsGround": true
       },
       "comOffset": [
-        -0.000037,
-        0.23,
-        -0.02
+        -3.7e-05,
+        0.285,
+        -0.035
       ]
     },
     {
       "id": "r_hip_yaw_carrier",
-      "massKg": 0.045,
+      "massKg": 0.0363,
       "initialPosition": [
         -0.033848500000000004,
         0.20974024,
@@ -110,7 +110,7 @@
     },
     {
       "id": "r_hip_roll",
-      "massKg": 0.055,
+      "massKg": 0.0444,
       "initialPosition": [
         -0.0346085,
         0.20062252000000003,
@@ -147,7 +147,7 @@
     },
     {
       "id": "r_thigh",
-      "massKg": 0.14,
+      "massKg": 0.1129,
       "initialPosition": [
         -0.03346888,
         0.16301164,
@@ -184,7 +184,7 @@
     },
     {
       "id": "r_shin",
-      "massKg": 0.115,
+      "massKg": 0.0927,
       "initialPosition": [
         -0.03308888,
         0.11210418000000001,
@@ -221,7 +221,7 @@
     },
     {
       "id": "r_foot",
-      "massKg": 0.095,
+      "massKg": 0.0766,
       "initialPosition": [
         -0.0342285,
         0.06347596000000001,
@@ -258,7 +258,7 @@
     },
     {
       "id": "l_hip_yaw_carrier",
-      "massKg": 0.045,
+      "massKg": 0.0363,
       "initialPosition": [
         0.03263554,
         0.20974024,
@@ -283,7 +283,7 @@
     },
     {
       "id": "l_hip_roll",
-      "massKg": 0.055,
+      "massKg": 0.0444,
       "initialPosition": [
         0.03149592,
         0.20024252,
@@ -320,7 +320,7 @@
     },
     {
       "id": "l_thigh",
-      "massKg": 0.14,
+      "massKg": 0.1129,
       "initialPosition": [
         0.03339554,
         0.16225164,
@@ -357,7 +357,7 @@
     },
     {
       "id": "l_shin",
-      "massKg": 0.115,
+      "massKg": 0.0927,
       "initialPosition": [
         0.03301554,
         0.11172418,
@@ -394,7 +394,7 @@
     },
     {
       "id": "l_foot",
-      "massKg": 0.095,
+      "massKg": 0.0766,
       "initialPosition": [
         0.03339554,
         0.06385596,
@@ -431,7 +431,7 @@
     },
     {
       "id": "l_shoulder_mount",
-      "massKg": 0.0425,
+      "massKg": 0.0343,
       "initialPosition": [
         0.05694946,
         0.27888314,
@@ -468,7 +468,7 @@
     },
     {
       "id": "l_upper_arm",
-      "massKg": 0.068,
+      "massKg": 0.0548,
       "initialPosition": [
         0.08354299999999999,
         0.27736352,
@@ -505,7 +505,7 @@
     },
     {
       "id": "l_forearm",
-      "massKg": 0.0595,
+      "massKg": 0.048,
       "initialPosition": [
         0.09607996,
         0.21923758000000002,
@@ -542,7 +542,7 @@
     },
     {
       "id": "r_shoulder_mount",
-      "massKg": 0.0425,
+      "massKg": 0.0343,
       "initialPosition": [
         -0.0570228,
         0.27850314,
@@ -579,7 +579,7 @@
     },
     {
       "id": "r_upper_arm",
-      "massKg": 0.068,
+      "massKg": 0.0548,
       "initialPosition": [
         -0.08437596000000001,
         0.27698352,
@@ -616,7 +616,7 @@
     },
     {
       "id": "r_forearm",
-      "massKg": 0.0595,
+      "massKg": 0.048,
       "initialPosition": [
         -0.09919216000000002,
         0.21923758000000002,
@@ -675,7 +675,7 @@
       ],
       "pd": {
         "stiffness": 9,
-        "damping": 1.6,
+        "damping": 0.96,
         "maxForce": 5
       },
       "glbFrameNode": "servo_01_r_hip_yaw",
@@ -707,7 +707,7 @@
       ],
       "pd": {
         "stiffness": 9,
-        "damping": 1.6,
+        "damping": 0.96,
         "maxForce": 5
       },
       "glbFrameNode": "servo_05_r_hip_roll",
@@ -739,7 +739,7 @@
       ],
       "pd": {
         "stiffness": 15,
-        "damping": 2.6,
+        "damping": 1.56,
         "maxForce": 10
       },
       "glbFrameNode": "servo_04_r_hip_pitch",
@@ -771,7 +771,7 @@
       ],
       "pd": {
         "stiffness": 15,
-        "damping": 2.6,
+        "damping": 1.56,
         "maxForce": 10
       },
       "glbFrameNode": "servo_03_r_knee",
@@ -803,7 +803,7 @@
       ],
       "pd": {
         "stiffness": 13,
-        "damping": 2.2,
+        "damping": 1.32,
         "maxForce": 8
       },
       "glbFrameNode": "servo_02_r_ankle",
@@ -835,7 +835,7 @@
       ],
       "pd": {
         "stiffness": 9,
-        "damping": 1.6,
+        "damping": 0.96,
         "maxForce": 5
       },
       "glbFrameNode": "servo_09_l_hip_yaw",
@@ -867,7 +867,7 @@
       ],
       "pd": {
         "stiffness": 9,
-        "damping": 1.6,
+        "damping": 0.96,
         "maxForce": 5
       },
       "glbFrameNode": "servo_13_l_hip_roll",
@@ -899,7 +899,7 @@
       ],
       "pd": {
         "stiffness": 15,
-        "damping": 2.6,
+        "damping": 1.56,
         "maxForce": 10
       },
       "glbFrameNode": "servo_12_l_hip_pitch",
@@ -931,7 +931,7 @@
       ],
       "pd": {
         "stiffness": 15,
-        "damping": 2.6,
+        "damping": 1.56,
         "maxForce": 10
       },
       "glbFrameNode": "servo_11_l_knee",
@@ -963,7 +963,7 @@
       ],
       "pd": {
         "stiffness": 13,
-        "damping": 2.2,
+        "damping": 1.32,
         "maxForce": 8
       },
       "glbFrameNode": "servo_10_l_ankle",
@@ -995,7 +995,7 @@
       ],
       "pd": {
         "stiffness": 5,
-        "damping": 0.9,
+        "damping": 0.54,
         "maxForce": 3
       },
       "glbFrameNode": "servo_08_l_shoulder_pitch",
@@ -1027,7 +1027,7 @@
       ],
       "pd": {
         "stiffness": 5,
-        "damping": 0.9,
+        "damping": 0.54,
         "maxForce": 3
       },
       "glbFrameNode": "servo_07_l_shoulder_roll",
@@ -1059,7 +1059,7 @@
       ],
       "pd": {
         "stiffness": 4,
-        "damping": 0.8,
+        "damping": 0.48,
         "maxForce": 2.5
       },
       "glbFrameNode": "servo_06_l_elbow",
@@ -1091,7 +1091,7 @@
       ],
       "pd": {
         "stiffness": 5,
-        "damping": 0.9,
+        "damping": 0.54,
         "maxForce": 3
       },
       "glbFrameNode": "servo_16_r_shoulder_pitch",
@@ -1123,7 +1123,7 @@
       ],
       "pd": {
         "stiffness": 5,
-        "damping": 0.9,
+        "damping": 0.54,
         "maxForce": 3
       },
       "glbFrameNode": "servo_15_r_shoulder_roll",
@@ -1155,7 +1155,7 @@
       ],
       "pd": {
         "stiffness": 4,
-        "damping": 0.8,
+        "damping": 0.48,
         "maxForce": 2.5
       },
       "glbFrameNode": "servo_14_r_elbow",

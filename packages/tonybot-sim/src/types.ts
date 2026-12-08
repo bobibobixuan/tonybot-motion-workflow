@@ -143,8 +143,45 @@ export interface PhysicsConfig {
      *  to keep motors powered for ground-recovery experiments (push-ups, ...). */
     cutMotorsOnFall?: boolean;
   };
+  /** Closed-loop servo hold state. Runtime-only; not part of physics.json. */
+  servoHold?: ServoHoldConfig;
   bodies: BodyDefinition[];
   joints: JointDefinition[];
+}
+
+/**
+ * Closed-loop standing balance that emulates a powered servo holding its pose
+ * against gravity. A real bus servo continuously reads its own angle and
+ * corrects; the plain position motor tracks a target but never reacts to the
+ * torso leaving the support polygon. This loop feeds torso pitch and CoM
+ * error back into ankle/hip target angles so actions like 大鹏展翅 can stay
+ * balanced. Off by default: existing configurations are unchanged.
+ */
+export interface ServoHoldConfig {
+  /** Enable the balance loop. */
+  enabled: boolean;
+  /** Desired torso forward tilt in degrees (0 = vertical). */
+  targetPitchDeg: number;
+  /** Desired torso sideways tilt in degrees (0 = vertical). */
+  targetRollDeg: number;
+  /** Desired CoM forward coordinate in metres. */
+  targetComZ: number;
+  /** Desired CoM sideways coordinate in metres. */
+  targetComX: number;
+  /** Torso pitch error (deg) to ankle/hip correction (rad per deg). */
+  pitchGain: number;
+  /** CoM forward error (m) to ankle/hip correction (rad per m). */
+  comGain: number;
+  /** Torso roll error (deg) to hip-roll correction (rad per deg). */
+  rollGain: number;
+  /** CoM sideways error (m) to hip-roll correction (rad per m). */
+  comXGain: number;
+  /** Max pitch correction magnitude applied to a single joint (rad). */
+  maxCorrectionRad: number;
+  /** Max roll correction magnitude applied to a single joint (rad). */
+  maxRollCorrectionRad: number;
+  /** Fraction of the pitch correction sent to hip pitch; the rest to ankles. */
+  hipShare: number;
 }
 
 /** Partial override accepted by `TonybotPhysicsEngine.updateConfig`. */
@@ -159,6 +196,8 @@ export interface PhysicsConfigPatch {
   stiffnessScale?: number;
   /** Global multiplier applied to every joint damping. */
   dampingScale?: number;
+  /** Closed-loop servo hold (off by default). */
+  servoHold?: Partial<ServoHoldConfig>;
 }
 
 /** World-space pose of a single rigid body. */

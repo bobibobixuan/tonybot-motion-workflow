@@ -35,9 +35,9 @@ describe('Rapier3D WASM physics (real headless simulation)', () => {
       expect(telemetry.torsoTiltDeg).toBeLessThan(8);
       expect(telemetry.fallen).toBe(false);
       expect(telemetry.stability.comGround[1]).toBeLessThan(0.1);
-      // Calibrated torso comOffset (low + rear) keeps the composite CoM near
-      // 17 cm instead of the old head-heavy 20 cm.
-      expect(telemetry.stability.com[1]).toBeLessThan(0.18);
+      // Torso CoM sits at chest height and towards the rear battery bay,
+      // keeping the composite CoM near 19 cm at 1.5 kg total mass.
+      expect(telemetry.stability.com[1]).toBeLessThan(0.21);
       expect(signedDistanceToPolygon(
         telemetry.stability.comGround,
         telemetry.stability.supportPolygon,
@@ -199,6 +199,38 @@ describe('Rapier3D WASM physics (real headless simulation)', () => {
       const telemetry = simulate(engine, 0.5);
       expectFinite(engine, 'updateConfig');
       expect(telemetry.fallen).toBe(false);
+    } finally {
+      engine.dispose();
+    }
+  });
+
+  it('servoHold: off by default, and enabled mode feeds ankle/hip targets', async () => {
+    const engine = await TonybotPhysicsEngine.create();
+    try {
+      // Baseline: no correction written into motor targets.
+      let t = simulate(engine, 0.5);
+      for (const joint of t.joints) {
+        expect(joint.errorRad).toBeCloseTo(joint.currentRad - joint.targetRad, 6);
+      }
+      const ankleBefore = t.joints.find((j) => j.joint === 'r_ankle')!.targetRad;
+
+      // Enable the loop with an exaggerated forward bias; the motor target
+      // for the ankle must diverge from the plain action target (appliedTarget).
+      engine.updateConfig({
+        servoHold: {
+          enabled: true,
+          targetPitchDeg: 0,
+          targetComZ: -0.011,
+          pitchGain: 0,
+          comGain: -20,
+          hipShare: 0.4,
+          maxCorrectionRad: 0.5,
+        },
+      });
+      t = simulate(engine, 0.2);
+      const ankleAfter = t.joints.find((j) => j.joint === 'r_ankle')!.targetRad;
+      expect(Math.abs(ankleAfter - ankleBefore)).toBeGreaterThan(1e-4);
+      expectFinite(engine, 'servoHold');
     } finally {
       engine.dispose();
     }

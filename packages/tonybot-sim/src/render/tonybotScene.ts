@@ -74,6 +74,9 @@ function mergeConfigPatch(
     fallDetection: {
       ...DEFAULT_PHYSICS_CONFIG.fallDetection, ...base.fallDetection, ...patch.fallDetection,
     },
+    servoHold: {
+      ...base.servoHold, ...patch.servoHold,
+    },
   } as Partial<PhysicsConfig>;
 }
 

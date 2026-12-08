@@ -25,6 +25,7 @@ import type {
   PhysicsTelemetry,
   Pose,
   Quat,
+  ServoHoldConfig,
   StabilityReport,
   Vec3,
 } from '../types.ts';
@@ -39,6 +40,21 @@ const ROBOT_MEMBERSHIP = 0x0002;
 const GROUND_FILTER = 0xffff;
 const ROBOT_FILTER = 0x0001;
 const collisionGroups = (membership: number, filter: number) => ((membership << 16) | filter) >>> 0;
+
+const DEFAULT_SERVO_HOLD: ServoHoldConfig = {
+  enabled: false,
+  targetPitchDeg: 0,
+  targetRollDeg: 0,
+  targetComZ: -0.011,
+  targetComX: 0,
+  pitchGain: 0.006,
+  comGain: 0.9,
+  rollGain: 0,
+  comXGain: 0,
+  maxCorrectionRad: 0.35,
+  maxRollCorrectionRad: 0.35,
+  hipShare: 0.4,
+};
 
 let rapierInitPromise: Promise<void> | undefined;
 function ensureRapier(): Promise<void> {
@@ -57,6 +73,8 @@ interface JointRecord {
   unit: RAPIER.UnitImpulseJoint;
   targetRad: number;
   appliedTargetRad: number;
+  /** Last motor target actually sent, including any servo-hold correction. */
+  motorTargetRad: number;
 }
 
 interface QuatMath {
@@ -135,6 +153,7 @@ export class TonybotPhysicsEngine {
   private stiffnessScale = 1;
   private dampingScale = 1;
   private pdOverrides: Partial<Record<JointName, Partial<{ stiffness: number; damping: number; maxForce: number }>>> = {};
+  private servoHold: ServoHoldConfig = { ...DEFAULT_SERVO_HOLD };
   private timeSeconds = 0;
   private substeps = 0;
   private fallen = false;
@@ -242,11 +261,14 @@ export class TonybotPhysicsEngine {
       unit.configureMotorModel(RAPIER.MotorModel.ForceBased);
       unit.setLimits(def.limitsRad[0], def.limitsRad[1]);
       unit.setMotorMaxForce(def.pd.maxForce);
-      this.joints.push({ def, unit, targetRad: 0, appliedTargetRad: 0 });
+      this.joints.push({ def, unit, targetRad: 0, appliedTargetRad: 0, motorTargetRad: 0 });
     }
 
     this.setTargetPose(this.targetPose);
-    for (const joint of this.joints) joint.appliedTargetRad = joint.targetRad;
+    for (const joint of this.joints) {
+      joint.appliedTargetRad = joint.targetRad;
+      joint.motorTargetRad = joint.targetRad;
+    }
     this.refreshTelemetry();
   }
 
@@ -260,8 +282,32 @@ export class TonybotPhysicsEngine {
     }
   }
 
+  /**
+   * Closed-loop servo hold. A powered bus servo keeps correcting its angle; a
+   * plain position motor only tracks the action target, so a pose that pushes
+   * the CoM outside the support polygon topples. Feeding torso pitch and CoM
+   * error back into the ankle/hip targets emulates that active hold.
+   * Recomputed from telemetry every step (never accumulated) and off by default.
+   */
+  private servoHoldCorrection(): { pitch: number; roll: number } {
+    const hold = this.servoHold;
+    if (!hold.enabled || this.motorsDisabled || !this.telemetry) return { pitch: 0, roll: 0 };
+    const pitchError = hold.targetPitchDeg - this.telemetry.torsoPitchDeg;
+    const comError = hold.targetComZ - this.telemetry.stability.com[2];
+    const rollError = hold.targetRollDeg - this.telemetry.torsoRollDeg;
+    const comXError = hold.targetComX - this.telemetry.stability.com[0];
+    const clamp = (v: number, max: number) => Math.max(-max, Math.min(max, v));
+    return {
+      pitch: clamp(hold.pitchGain * pitchError + hold.comGain * comError, hold.maxCorrectionRad),
+      roll: clamp(hold.rollGain * rollError + hold.comXGain * comXError, hold.maxRollCorrectionRad),
+    };
+  }
+
   private applyMotorTargets(dt: number): void {
     if (this.motorsDisabled) return;
+    const { pitch, roll } = this.servoHoldCorrection();
+    const ankleCorrection = pitch * (1 - this.servoHold.hipShare);
+    const hipCorrection = pitch * this.servoHold.hipShare;
     for (const record of this.joints) {
       const jointName = record.def.joint;
       const speedLimit = jointName.includes('shoulder') || jointName.includes('elbow') ? 14 : 10;
@@ -269,12 +315,21 @@ export class TonybotPhysicsEngine {
       const error = record.targetRad - record.appliedTargetRad;
       record.appliedTargetRad += Math.max(-maxDelta, Math.min(maxDelta, error));
 
+      let motorTarget = record.appliedTargetRad;
+      if (this.servoHold.enabled) {
+        // r_ankle / l_ankle share one sign; r_hip_pitch / l_hip_pitch another.
+        if (jointName === 'r_ankle' || jointName === 'l_ankle') motorTarget += ankleCorrection;
+        else if (jointName === 'r_hip_pitch' || jointName === 'l_hip_pitch') motorTarget += hipCorrection;
+        else if (jointName === 'r_hip_roll' || jointName === 'l_hip_roll') motorTarget += roll;
+      }
+
       const override = this.pdOverrides[jointName] ?? {};
       const stiffness = (override.stiffness ?? record.def.pd.stiffness) * this.stiffnessScale;
       const damping = (override.damping ?? record.def.pd.damping) * this.dampingScale;
       const maxForce = override.maxForce ?? record.def.pd.maxForce;
       record.unit.setMotorMaxForce(maxForce);
-      record.unit.configureMotorPosition(record.appliedTargetRad, stiffness, damping);
+      record.unit.configureMotorPosition(motorTarget, stiffness, damping);
+      record.motorTargetRad = motorTarget;
     }
   }
 
@@ -346,6 +401,9 @@ export class TonybotPhysicsEngine {
     if (patch.dampingScale !== undefined) this.dampingScale = patch.dampingScale;
     if (patch.pd) {
       this.pdOverrides = { ...this.pdOverrides, ...patch.pd };
+    }
+    if (patch.servoHold) {
+      this.servoHold = { ...this.servoHold, ...patch.servoHold };
     }
   }
 
@@ -435,14 +493,14 @@ export class TonybotPhysicsEngine {
       const a = byId.get(record.def.bodyA);
       const b = byId.get(record.def.bodyB);
       if (!a || !b) {
-        return { joint: record.def.joint, targetRad: record.appliedTargetRad, currentRad: 0, errorRad: 0 };
+        return { joint: record.def.joint, targetRad: record.motorTargetRad, currentRad: 0, errorRad: 0 };
       }
       const currentRad = relativeJointAngle(a.quaternion, b.quaternion, AXIS_VECTOR[record.def.axis]);
       return {
         joint: record.def.joint,
-        targetRad: record.appliedTargetRad,
+        targetRad: record.motorTargetRad,
         currentRad,
-        errorRad: currentRad - record.appliedTargetRad,
+        errorRad: currentRad - record.motorTargetRad,
       };
     });
 

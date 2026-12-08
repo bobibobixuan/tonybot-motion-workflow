@@ -67,7 +67,7 @@ const pose = timeline.update(1 / 60);
 2. 用「前推测试 / 侧推测试」观察 HUD 中的倾角、CoM、稳定裕度与左右脚接地状态。
 3. 点击「导出当前 physics.json」下载当前配置，覆盖 `data/physics.json` 后运行 `pnpm test` 回归。
 4. `contactsGround: false` 的碰撞体（两个 `hip_yaw_carrier`）不参与任何接触，避免倒地时干扰躯干/大腿着地。
-5. 每个刚体可独立配置 `comOffset`（局部米制，缺省回退 `collider.center`）。碰撞几何仍严格贴合 GLB mesh AABB，但真实质心可以独立偏移：空心头壳 + 胸腔中后下部锂电池使 `torso` 的质心比几何中心更低、更靠后。当前标定整机约 `1.86 kg`、立正合成 CoM 约 `17 cm`。
+5. 每个刚体可独立配置 `comOffset`（局部米制，缺省回退 `collider.center`）。碰撞几何仍严格贴合 GLB mesh AABB，但真实质心可以独立偏移：电池与主控位于胸腔中后部，使 `torso` 的质心位于胸腔高度、偏后侧。当前标定整机约 `1.5 kg`、立正合成 CoM 约 `19 cm`。
 6. 腿部/踝部 PD 以 LX-16A 真实力矩（约 1.5–1.7 N·m）为参考，并留有仿真安全裕度；`maxForce` 不是实机力矩额定值。
 
 ### 官方动作物理回归

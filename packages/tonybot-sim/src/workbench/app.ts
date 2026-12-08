@@ -183,6 +183,8 @@ const TEMPLATE = `
             <input type="range" id="tune-push" min="0.2" max="3" step="0.1" value="1.5" />
           </div>
           <label class="checkbox-row"><input type="checkbox" id="cut-motors" checked />倒地自动断电</label>
+          <label class="checkbox-row"><input type="checkbox" id="servo-hold" />伺服保持（通电平衡闭环）</label>
+          <div class="section-note">伺服保持：按躯干倾角与质心偏移闭环修正踝/髋目标角，模拟通电舵机持续对抗重力。默认关闭。对「大鹏展翅」这类大幅单脚姿态仅能延缓倾倒，无法保证不倒。</div>
           <button type="button" class="full-width" id="export-physics">导出当前 physics.json</button>
           <div class="section-note">当前基线与 <code>data/physics.json</code> 一致（version ${DEFAULT_PHYSICS_CONFIG.version}，${DEFAULT_PHYSICS_CONFIG.bodies.length} 刚体 / ${DEFAULT_PHYSICS_CONFIG.joints.length} 关节）。导出结果可直接用于实机标定迭代。</div>
         </div>
@@ -609,6 +611,10 @@ export function mountWorkbench(root: HTMLElement): void {
   el<HTMLInputElement>(root, '#cut-motors').addEventListener('change', (event) => {
     const checked = (event.target as HTMLInputElement).checked;
     scene.updatePhysicsConfig({ fallDetection: { cutMotorsOnFall: checked } });
+  });
+  el<HTMLInputElement>(root, '#servo-hold').addEventListener('change', (event) => {
+    const enabled = (event.target as HTMLInputElement).checked;
+    scene.updatePhysicsConfig({ servoHold: { enabled } });
   });
   el<HTMLElement>(root, '#export-physics').addEventListener('click', () => {
     downloadJson(scene.getPhysicsConfig(), 'physics.json');

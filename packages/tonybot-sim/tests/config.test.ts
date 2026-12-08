@@ -63,7 +63,7 @@ describe('servo layout and pose contract', () => {
     expect(DEFAULT_PHYSICS_CONFIG.gravity).toEqual([0, -9.81, 0]);
     expect(DEFAULT_PHYSICS_CONFIG.substepsPerFrame).toBe(4);
     const totalMass = DEFAULT_PHYSICS_CONFIG.bodies.reduce((s, b) => s + b.massKg, 0);
-    expect(totalMass).toBeCloseTo(1.86, 6);
+    expect(totalMass).toBeCloseTo(1.5, 6);
     const foot = DEFAULT_PHYSICS_CONFIG.bodies.find((b) => b.id === 'r_foot');
     expect(foot?.collider.friction).toBe(0.95);
     expect(foot?.collider.restitution).toBe(0.02);
