@@ -80,7 +80,7 @@ const TEMPLATE = `
     <div class="toolbar-group">
       <button type="button" class="chip" id="reset-stand">复位站立</button>
       <button type="button" class="chip" id="reset-view">重置视角</button>
-      <button type="button" class="chip" id="toggle-theme">亮色</button>
+      <button type="button" class="chip" id="toggle-theme">暗色</button>
       <button type="button" class="chip active" id="toggle-right-panel" title="展开/收起右侧参数面板">面板</button>
     </div>
   </header>
@@ -88,8 +88,10 @@ const TEMPLATE = `
   <div class="workspace" id="workspace">
     <aside class="sidebar sidebar-left" id="left-drop-target">
       <div class="sidebar-tabs" id="left-tabbar">
-        <button type="button" data-left-tab="library" class="active" id="library-title">动作库</button>
-        <button type="button" data-left-tab="presets">姿态 / 导入</button>
+        <div class="seg-wrap">
+          <button type="button" data-left-tab="library" class="active" id="library-title">动作库</button>
+          <button type="button" data-left-tab="presets">姿态 / 导入</button>
+        </div>
         <button type="button" class="icon-btn" id="quick-import" title="导入本地 .rob 动作文件">+ .rob</button>
       </div>
       <div class="sidebar-body">
@@ -159,8 +161,10 @@ const TEMPLATE = `
 
     <aside class="sidebar sidebar-right">
       <div class="sidebar-tabs tabbar">
-        <button type="button" data-tab="servos" class="active">16 路舵机</button>
-        <button type="button" data-tab="physics">物理标定</button>
+        <div class="seg-wrap">
+          <button type="button" data-tab="servos" class="active">16 路舵机</button>
+          <button type="button" data-tab="physics">物理标定</button>
+        </div>
       </div>
       <div class="sidebar-body">
         <div class="tab-page active" id="tab-servos">
@@ -202,8 +206,8 @@ const TEMPLATE = `
               <div class="tune-head"><span>PD 阻尼倍率</span><b id="val-damping">1.00×</b></div>
               <input type="range" id="tune-damping" min="0.2" max="2.5" step="0.05" value="1" />
             </div>
-            <label class="checkbox-row"><input type="checkbox" id="cut-motors" checked />倒地自动断电</label>
-            <label class="checkbox-row"><input type="checkbox" id="servo-hold" />伺服保持（闭环姿态补偿）</label>
+            <label class="checkbox-row"><span>倒地自动断电</span><input type="checkbox" id="cut-motors" checked /></label>
+            <label class="checkbox-row"><span>伺服保持（闭环补偿）</span><input type="checkbox" id="servo-hold" /></label>
             <div class="section-note">默认关闭；常规官方动作（含「17号大鹏展翅」）在纯开环物理下即可稳定完成。</div>
           </div>
 
@@ -241,8 +245,9 @@ export function mountWorkbench(root: HTMLElement): void {
   let playing = false;
   let engineReady = false;
   let pushMagnitude = 1.5;
-  let lightTheme = false;
+  let lightTheme = true;
   let fkAlign: FkGroundAlignMode = 'support-foot';
+  document.documentElement.dataset.theme = 'light';
 
   const scene = new TonybotScene(el<HTMLElement>(root, '#viewport'), {
     modelUrl: '/tonybot-assets/tonybot_rigged.glb',
@@ -250,7 +255,7 @@ export function mountWorkbench(root: HTMLElement): void {
     showGrid: true,
     showLabels: false,
     showPhysicsOverlay: true,
-    theme: 'dark',
+    theme: 'light',
     onLoadStateChange(state) {
       const status = el<HTMLElement>(root, '#scene-status');
       const dot = el<HTMLElement>(root, '#status-dot');
