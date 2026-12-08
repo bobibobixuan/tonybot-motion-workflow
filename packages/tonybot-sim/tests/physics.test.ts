@@ -436,6 +436,42 @@ describe('official actions — real physics regression', () => {
     });
   });
 
+  it('17号大鹏展翅: full 30-frame (10.7 s) open-loop single-foot stand never falls and lands upright', async () => {
+    const action = loadOfficialAction(17);
+    await withSettledEngine((engine) => {
+      let leftFootOnlySeconds = 0;
+      let maxTiltDeg = 0;
+      let maxRightFootY = 0;
+      let everFallen = false;
+
+      for (const frame of action.frames) {
+        engine.setTargetPose(frame.pose);
+        const steps = Math.ceil(frame.duration / 1000 / FIXED_DT);
+        for (let i = 0; i < steps; i++) {
+          const telemetry = engine.step(FIXED_DT);
+          maxTiltDeg = Math.max(maxTiltDeg, telemetry.torsoTiltDeg);
+          everFallen ||= telemetry.fallen;
+          if (telemetry.feetGrounded.length === 1 && telemetry.feetGrounded[0] === 'l_foot') {
+            leftFootOnlySeconds += FIXED_DT;
+          }
+          const rFoot = engine.getBodyTransforms().find((t) => t.id === 'r_foot')!;
+          maxRightFootY = Math.max(maxRightFootY, rFoot.position[1]);
+        }
+      }
+
+      const end = engine.getTelemetry();
+      expectFinite(engine, action.name);
+      expect(everFallen).toBe(false);
+      expect(end.fallen).toBe(false);
+      // Real machine holds single-leg balance on the left foot for ~6–7 s (frames 4–26).
+      expect(leftFootOnlySeconds).toBeGreaterThan(5.0);
+      expect(maxRightFootY).toBeGreaterThan(0.12);
+      expect(maxTiltDeg).toBeLessThan(35);
+      expect(end.feetGrounded).toEqual(['r_foot', 'l_foot']);
+      expect(end.torsoTiltDeg).toBeLessThan(8);
+    });
+  });
+
   it('an upward impulse really lifts both feet off the ground and gravity lands them again', async () => {
     await withSettledEngine((engine) => {
       // No magnets, welds or "god hand" springs: a free rigid-body impulse.

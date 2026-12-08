@@ -12,7 +12,7 @@
     "gravity": "World gravity vector in m/s^2.",
     "substepsPerFrame": "Fixed Rapier substeps per rendered frame; fixedDt = 1/(60*substepsPerFrame).",
     "fixedDt": "1/240 s (60 fps x 4 substeps).",
-    "bodies": "17 rigid bodies: 15 visual bodies + 2 massless-ish hip_yaw_carrier transition bodies carrying hip_yaw -> hip_roll dual axes.",
+    "bodies": "17 rigid bodies: 15 visual bodies + 2 ankle_carrier transition bodies carrying ankle_pitch (X) -> ankle_roll (Z) dual axes.",
     "bodies[].collider.center": "Collider center relative to the body frame origin (the servo pivot).",
     "bodies[].comOffset": "Real center of mass in body-local meters; omitted means collider.center. Independent from collision geometry (e.g. hollow head shell + rear battery).",
     "bodies[].collider.halfExtents": "Half extents of the box collider, derived from the GLB mesh local AABB.",
@@ -69,7 +69,7 @@
           0.044163
         ],
         "center": [
-          -3.7e-05,
+          -0.000037,
           0.284803,
           -0.003505
         ],
@@ -78,35 +78,10 @@
         "contactsGround": true
       },
       "comOffset": [
-        -3.7e-05,
+        -0.000037,
         0.285,
         -0.035
       ]
-    },
-    {
-      "id": "r_hip_yaw_carrier",
-      "massKg": 0.0363,
-      "initialPosition": [
-        -0.033848500000000004,
-        0.20974024,
-        -0.00381178
-      ],
-      "collider": {
-        "shape": "box",
-        "halfExtents": [
-          0.008,
-          0.008,
-          0.008
-        ],
-        "center": [
-          0,
-          0,
-          0
-        ],
-        "friction": 0.5,
-        "restitution": 0,
-        "contactsGround": false
-      }
     },
     {
       "id": "r_hip_roll",
@@ -220,6 +195,32 @@
       }
     },
     {
+      "id": "r_ankle_carrier",
+      "massKg": 0.0363,
+      "initialPosition": [
+        -0.0342285,
+        0.06347596000000001,
+        -0.00950988
+      ],
+      "glbFrameNode": "servo_02_r_ankle",
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.008,
+          0.008,
+          0.008
+        ],
+        "center": [
+          0,
+          0,
+          0
+        ],
+        "friction": 0.5,
+        "restitution": 0,
+        "contactsGround": false
+      }
+    },
+    {
       "id": "r_foot",
       "massKg": 0.0766,
       "initialPosition": [
@@ -227,7 +228,7 @@
         0.06347596000000001,
         -0.00950988
       ],
-      "glbFrameNode": "servo_02_r_ankle",
+      "glbFrameNode": "servo_01_r_ankle_roll",
       "glbVisualMesh": "mesh_r_foot",
       "meshLocalAabbMin": [
         -0.053893,
@@ -254,31 +255,6 @@
         "friction": 0.95,
         "restitution": 0.02,
         "contactsGround": true
-      }
-    },
-    {
-      "id": "l_hip_yaw_carrier",
-      "massKg": 0.0363,
-      "initialPosition": [
-        0.03263554,
-        0.20974024,
-        -0.00381178
-      ],
-      "collider": {
-        "shape": "box",
-        "halfExtents": [
-          0.008,
-          0.008,
-          0.008
-        ],
-        "center": [
-          0,
-          0,
-          0
-        ],
-        "friction": 0.5,
-        "restitution": 0,
-        "contactsGround": false
       }
     },
     {
@@ -393,6 +369,32 @@
       }
     },
     {
+      "id": "l_ankle_carrier",
+      "massKg": 0.0363,
+      "initialPosition": [
+        0.03339554,
+        0.06385596,
+        -0.00913064
+      ],
+      "glbFrameNode": "servo_10_l_ankle",
+      "collider": {
+        "shape": "box",
+        "halfExtents": [
+          0.008,
+          0.008,
+          0.008
+        ],
+        "center": [
+          0,
+          0,
+          0
+        ],
+        "friction": 0.5,
+        "restitution": 0,
+        "contactsGround": false
+      }
+    },
+    {
       "id": "l_foot",
       "massKg": 0.0766,
       "initialPosition": [
@@ -400,7 +402,7 @@
         0.06385596,
         -0.00913064
       ],
-      "glbFrameNode": "servo_10_l_ankle",
+      "glbFrameNode": "servo_09_l_ankle_roll",
       "glbVisualMesh": "mesh_l_foot",
       "meshLocalAabbMin": [
         -0.028342,
@@ -654,46 +656,14 @@
   ],
   "joints": [
     {
-      "joint": "r_hip_yaw",
-      "servoId": 1,
-      "bodyA": "torso",
-      "bodyB": "r_hip_yaw_carrier",
-      "anchorA": [
-        -0.033849,
-        0.20974,
-        -0.003812
-      ],
-      "anchorB": [
-        0,
-        0,
-        0
-      ],
-      "axis": "y",
-      "limitsRad": [
-        -1,
-        1
-      ],
-      "pd": {
-        "stiffness": 9,
-        "damping": 0.96,
-        "maxForce": 5
-      },
-      "glbFrameNode": "servo_01_r_hip_yaw",
-      "glbServoLocalTranslationModelUnits": [
-        -0.089075,
-        0.551948,
-        -0.010031
-      ]
-    },
-    {
       "joint": "r_hip_roll",
       "servoId": 5,
-      "bodyA": "r_hip_yaw_carrier",
+      "bodyA": "torso",
       "bodyB": "r_hip_roll",
       "anchorA": [
-        -0.00076,
-        -0.009118,
-        0.00076
+        -0.034609,
+        0.200623,
+        -0.003052
       ],
       "anchorB": [
         0,
@@ -702,19 +672,19 @@
       ],
       "axis": "z",
       "limitsRad": [
-        -0.9,
-        0.9
+        -1.2,
+        1.2
       ],
       "pd": {
-        "stiffness": 9,
-        "damping": 0.96,
-        "maxForce": 5
+        "stiffness": 18,
+        "damping": 1.44,
+        "maxForce": 6
       },
       "glbFrameNode": "servo_05_r_hip_roll",
       "glbServoLocalTranslationModelUnits": [
-        -0.002,
-        -0.023994,
-        0.002
+        -0.091075,
+        0.527954,
+        -0.008031
       ]
     },
     {
@@ -734,12 +704,12 @@
       ],
       "axis": "x",
       "limitsRad": [
-        -1.3,
-        1.3
+        -2.1,
+        2.1
       ],
       "pd": {
-        "stiffness": 15,
-        "damping": 1.56,
+        "stiffness": 30,
+        "damping": 2.34,
         "maxForce": 10
       },
       "glbFrameNode": "servo_04_r_hip_pitch",
@@ -770,8 +740,8 @@
         2.5
       ],
       "pd": {
-        "stiffness": 15,
-        "damping": 1.56,
+        "stiffness": 30,
+        "damping": 2.34,
         "maxForce": 10
       },
       "glbFrameNode": "servo_03_r_knee",
@@ -785,7 +755,7 @@
       "joint": "r_ankle",
       "servoId": 2,
       "bodyA": "r_shin",
-      "bodyB": "r_foot",
+      "bodyB": "r_ankle_carrier",
       "anchorA": [
         -0.00114,
         -0.048628,
@@ -798,12 +768,12 @@
       ],
       "axis": "x",
       "limitsRad": [
-        -1.1,
-        1.1
+        -1.75,
+        1.75
       ],
       "pd": {
-        "stiffness": 13,
-        "damping": 1.32,
+        "stiffness": 26,
+        "damping": 1.98,
         "maxForce": 8
       },
       "glbFrameNode": "servo_02_r_ankle",
@@ -814,46 +784,14 @@
       ]
     },
     {
-      "joint": "l_hip_yaw",
-      "servoId": 9,
-      "bodyA": "torso",
-      "bodyB": "l_hip_yaw_carrier",
+      "joint": "r_ankle_roll",
+      "servoId": 1,
+      "bodyA": "r_ankle_carrier",
+      "bodyB": "r_foot",
       "anchorA": [
-        0.032636,
-        0.20974,
-        -0.003812
-      ],
-      "anchorB": [
         0,
         0,
         0
-      ],
-      "axis": "y",
-      "limitsRad": [
-        -1,
-        1
-      ],
-      "pd": {
-        "stiffness": 9,
-        "damping": 0.96,
-        "maxForce": 5
-      },
-      "glbFrameNode": "servo_09_l_hip_yaw",
-      "glbServoLocalTranslationModelUnits": [
-        0.085883,
-        0.551948,
-        -0.010031
-      ]
-    },
-    {
-      "joint": "l_hip_roll",
-      "servoId": 13,
-      "bodyA": "l_hip_yaw_carrier",
-      "bodyB": "l_hip_roll",
-      "anchorA": [
-        -0.00114,
-        -0.009498,
-        0.00076
       ],
       "anchorB": [
         0,
@@ -862,19 +800,51 @@
       ],
       "axis": "z",
       "limitsRad": [
-        -0.9,
-        0.9
+        -1,
+        1
       ],
       "pd": {
-        "stiffness": 9,
-        "damping": 0.96,
-        "maxForce": 5
+        "stiffness": 26,
+        "damping": 2.2,
+        "maxForce": 10
+      },
+      "glbFrameNode": "servo_01_r_ankle_roll",
+      "glbServoLocalTranslationModelUnits": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "joint": "l_hip_roll",
+      "servoId": 13,
+      "bodyA": "torso",
+      "bodyB": "l_hip_roll",
+      "anchorA": [
+        0.031496,
+        0.200243,
+        -0.003052
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "z",
+      "limitsRad": [
+        -1.2,
+        1.2
+      ],
+      "pd": {
+        "stiffness": 18,
+        "damping": 1.44,
+        "maxForce": 6
       },
       "glbFrameNode": "servo_13_l_hip_roll",
       "glbServoLocalTranslationModelUnits": [
-        -0.002999,
-        -0.024994,
-        0.002
+        0.082884,
+        0.526954,
+        -0.008031
       ]
     },
     {
@@ -894,12 +864,12 @@
       ],
       "axis": "x",
       "limitsRad": [
-        -1.3,
-        1.3
+        -2.1,
+        2.1
       ],
       "pd": {
-        "stiffness": 15,
-        "damping": 1.56,
+        "stiffness": 30,
+        "damping": 2.34,
         "maxForce": 10
       },
       "glbFrameNode": "servo_12_l_hip_pitch",
@@ -930,8 +900,8 @@
         2.5
       ],
       "pd": {
-        "stiffness": 15,
-        "damping": 1.56,
+        "stiffness": 30,
+        "damping": 2.34,
         "maxForce": 10
       },
       "glbFrameNode": "servo_11_l_knee",
@@ -945,7 +915,7 @@
       "joint": "l_ankle",
       "servoId": 10,
       "bodyA": "l_shin",
-      "bodyB": "l_foot",
+      "bodyB": "l_ankle_carrier",
       "anchorA": [
         0.00038,
         -0.047868,
@@ -958,12 +928,12 @@
       ],
       "axis": "x",
       "limitsRad": [
-        -1.1,
-        1.1
+        -1.75,
+        1.75
       ],
       "pd": {
-        "stiffness": 13,
-        "damping": 1.32,
+        "stiffness": 26,
+        "damping": 1.98,
         "maxForce": 8
       },
       "glbFrameNode": "servo_10_l_ankle",
@@ -971,6 +941,38 @@
         0.001,
         -0.125969,
         -0.070983
+      ]
+    },
+    {
+      "joint": "l_ankle_roll",
+      "servoId": 9,
+      "bodyA": "l_ankle_carrier",
+      "bodyB": "l_foot",
+      "anchorA": [
+        0,
+        0,
+        0
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": "z",
+      "limitsRad": [
+        -1,
+        1
+      ],
+      "pd": {
+        "stiffness": 26,
+        "damping": 2.2,
+        "maxForce": 10
+      },
+      "glbFrameNode": "servo_09_l_ankle_roll",
+      "glbServoLocalTranslationModelUnits": [
+        0,
+        0,
+        0
       ]
     },
     {
@@ -990,8 +992,8 @@
       ],
       "axis": "x",
       "limitsRad": [
-        -2.6,
-        2.6
+        -3.15,
+        3.15
       ],
       "pd": {
         "stiffness": 5,
@@ -1022,8 +1024,8 @@
       ],
       "axis": "z",
       "limitsRad": [
-        -1.9,
-        1.9
+        -3,
+        3
       ],
       "pd": {
         "stiffness": 5,
@@ -1086,8 +1088,8 @@
       ],
       "axis": "x",
       "limitsRad": [
-        -2.6,
-        2.6
+        -3.15,
+        3.15
       ],
       "pd": {
         "stiffness": 5,
@@ -1118,8 +1120,8 @@
       ],
       "axis": "z",
       "limitsRad": [
-        -1.9,
-        1.9
+        -3,
+        3
       ],
       "pd": {
         "stiffness": 5,

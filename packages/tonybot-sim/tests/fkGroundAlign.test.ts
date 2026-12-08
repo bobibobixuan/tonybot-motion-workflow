@@ -78,6 +78,33 @@ describe('support-foot FK ground alignment', () => {
     expect(pitchDeg).toBeLessThan(30);
   });
 
+  it('aligns 17号大鹏展翅 frame 4 onto the flat left foot with lateral side-lean (ankle-roll)', () => {
+    const file = fs.readdirSync(ACTIONS_DIR).find((name) => /^action-17-/.test(name));
+    expect(file).toBeDefined();
+    const action = JSON.parse(fs.readFileSync(path.join(ACTIONS_DIR, file!), 'utf8')) as {
+      frames: { pose: number[] }[];
+    };
+    const world = fkWorldQuaternions(action.frames[4].pose);
+    // In frame 4, the right leg is raised cleanly above the left support foot.
+    const rState = { ...footState(world, 'r_foot'), minY: 1.5 };
+    const lState = { ...footState(world, 'l_foot'), minY: 0 };
+    const alignment = computeSupportFootAlignment(rState, lState);
+    expect(alignment.dualSupport).toBe(false);
+    expect(alignment.supportFoot).toBe('l_foot');
+
+    const q = new THREE.Quaternion(...alignment.quaternion);
+    const alignedLeft = new THREE.Quaternion().copy(world.get('l_foot')!).premultiply(q);
+    const leftUpAngle = THREE.MathUtils.radToDeg(
+      new THREE.Vector3(0, 1, 0).applyQuaternion(alignedLeft).angleTo(new THREE.Vector3(0, 1, 0)),
+    );
+    expect(leftUpAngle).toBeLessThan(0.5);
+
+    // Ankle-roll (ID9=556) produces real torso side-lean over the left foot.
+    const rightAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    const rollDeg = THREE.MathUtils.radToDeg(Math.asin(rightAxis.y));
+    expect(rollDeg).toBeLessThan(-10);
+  });
+
   it('uses only the lower foot when the soles are far apart', () => {
     const right: FootGroundState = { minY: 1.2, up: [0, 0, 1] };
     const left: FootGroundState = { minY: 0.1, up: [1, 0, 0] };

@@ -27,7 +27,7 @@ export interface RobFile {
 }
 
 export type JointName =
-  | 'r_hip_yaw'
+  | 'r_ankle_roll'
   | 'r_ankle'
   | 'r_knee'
   | 'r_hip_pitch'
@@ -35,7 +35,7 @@ export type JointName =
   | 'l_elbow'
   | 'l_shoulder_roll'
   | 'l_shoulder_pitch'
-  | 'l_hip_yaw'
+  | 'l_ankle_roll'
   | 'l_ankle'
   | 'l_knee'
   | 'l_hip_pitch'

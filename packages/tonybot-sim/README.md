@@ -66,13 +66,13 @@ const pose = timeline.update(1 / 60);
 1. 在工作台「物理标定」页拖动重力、地面摩擦、PD 刚度/阻尼、推力冲量滑块；参数即时作用于运行中的 Rapier 世界。
 2. 用「前推测试 / 侧推测试」观察 HUD 中的倾角、CoM、稳定裕度与左右脚接地状态。
 3. 点击「导出当前 physics.json」下载当前配置，覆盖 `data/physics.json` 后运行 `pnpm test` 回归。
-4. `contactsGround: false` 的碰撞体（两个 `hip_yaw_carrier`）不参与任何接触，避免倒地时干扰躯干/大腿着地。
+4. `contactsGround: false` 的碰撞体（两个 `ankle_carrier`）不参与任何接触，仅用于承载踝俯仰（X）→ 踝侧摆（Z）双轴过渡，避免干扰脚掌与地面接触。
 5. 每个刚体可独立配置 `comOffset`（局部米制，缺省回退 `collider.center`）。碰撞几何仍严格贴合 GLB mesh AABB，但真实质心可以独立偏移：电池与主控位于胸腔中后部，使 `torso` 的质心位于胸腔高度、偏后侧。当前标定整机约 `1.5 kg`、立正合成 CoM 约 `19 cm`。
-6. 腿部/踝部 PD 以 LX-16A 真实力矩（约 1.5–1.7 N·m）为参考，并留有仿真安全裕度；`maxForce` 不是实机力矩额定值。
+6. 舵机行程采用 LX-824HV / LX-16A 真实 `0–1000 = 0°–240°`（`0.24°/unit`），并采用多轴同步比例插补驱动与 `1e-4 kg·m²` 折算齿轮箱电枢惯量；`maxForce` 留有仿真安全裕度，不是实机力矩额定值。
 
 ### 官方动作物理回归
 
-`tests/physics.test.ts` 直接读取 `data/official-actions/actions/` 的真实 JSON，覆盖 `0` 立正、`104` 校准、`10` 鞠躬、`1` 前进、`11` 左侧滑、`51` 左侧踢、`152` 小苹果前 3 秒，以及外力强推倒地与向上冲量离地落回。没有焊接约束，`applyTorsoImpulse` 仍然能真实推倒机器人。
+`tests/physics.test.ts` 直接读取 `data/official-actions/actions/` 的真实 JSON，覆盖 `0` 立正、`104` 校准、`10` 鞠躬、`1` 前进、`11` 左侧滑、`17` 大鹏展翅（完整 30 帧 / 10.7 s 开环单脚站立约 6.4 s 并平稳落回双脚）、`51` 左侧踢、`152` 小苹果前 3 秒，以及外力强推倒地与向上冲量离地落回。没有焊接约束，`applyTorsoImpulse` 仍然能真实推倒机器人。
 
 ## 从 GLB 重新生成几何
 
@@ -89,7 +89,7 @@ pnpm test && pnpm typecheck
 ## 验证
 
 ```bash
-pnpm test        # 37 个用例（含官方动作物理回归与 FK 支撑脚对齐）
+pnpm test        # 41 个用例（含 17 号大鹏展翅完整开环单脚物理回归与 FK 支撑脚对齐）
 pnpm typecheck
 pnpm build:lib   # 纯库产物，externalize three / rapier，不含 workbench
 pnpm build       # 可预览工作台静态构建

@@ -11,7 +11,7 @@ type ServoLayoutBase = Omit<ServoMeta, 'axis' | 'visualSign' | 'limitsRad'>;
 
 /** Single source of truth for all 16 servo channels (pose_order_locked). */
 const SERVO_LAYOUT_BASE: ServoLayoutBase[] = [
-  { id: 1, channel: 0, joint: 'r_hip_yaw', labelZh: '右髋旋转轴', labelEn: 'right hip yaw', axisType: 'yaw_vertical', neutral: 500, direction: 1, testedChange: 'increase', testedMotionZh: '右腿及右脚尖发生旋转', motionZh: '控制右腿及右脚尖内旋、外旋', group: 'r_leg', mirrorId: 9 },
+  { id: 1, channel: 0, joint: 'r_ankle_roll', labelZh: '右踝侧摆轴', labelEn: 'right ankle roll', axisType: 'roll_longitudinal', neutral: 500, direction: 1, testedChange: 'increase', testedMotionZh: '右脚掌左右侧倾，带动身体重心侧移', motionZh: '控制右踝左右侧摆，与右髋侧摆协同平移重心', group: 'r_leg', mirrorId: 9 },
   { id: 2, channel: 1, joint: 'r_ankle', labelZh: '右踝俯仰轴', labelEn: 'right ankle pitch', axisType: 'pitch_lateral', neutral: 387, direction: -1, testedChange: 'increase', testedMotionZh: '右踝前后角度改变', motionZh: '控制右脚掌前后倾斜，补偿身体前后重心', group: 'r_leg', mirrorId: 10 },
   { id: 3, channel: 2, joint: 'r_knee', labelZh: '右膝轴', labelEn: 'right knee', axisType: 'pitch_lateral', neutral: 500, direction: -1, testedChange: 'increase', testedMotionZh: '右膝弯曲', motionZh: '控制右膝弯曲和伸直', group: 'r_leg', mirrorId: 11 },
   { id: 4, channel: 3, joint: 'r_hip_pitch', labelZh: '右髋前后轴', labelEn: 'right hip pitch', axisType: 'pitch_lateral', neutral: 593, direction: 1, testedChange: 'increase', testedMotionZh: '右大腿向前抬', motionZh: '控制右大腿向前抬或向后摆', group: 'r_leg', mirrorId: 12 },
@@ -19,7 +19,7 @@ const SERVO_LAYOUT_BASE: ServoLayoutBase[] = [
   { id: 6, channel: 5, joint: 'l_elbow', labelZh: '左肘轴', labelEn: 'left elbow', axisType: 'pitch_lateral', neutral: 575, direction: 1, testedChange: 'increase', testedMotionZh: '左肘弯曲', motionZh: '控制左小臂弯曲和伸直', group: 'l_arm', mirrorId: 14 },
   { id: 7, channel: 6, joint: 'l_shoulder_roll', labelZh: '左肩侧向轴', labelEn: 'left shoulder roll', axisType: 'roll_longitudinal', neutral: 800, direction: -1, testedChange: 'decrease', testedMotionZh: '左臂侧向展开', motionZh: '控制左臂侧向展开、向身体收回', group: 'l_arm', mirrorId: 15 },
   { id: 8, channel: 7, joint: 'l_shoulder_pitch', labelZh: '左肩根部旋转轴', labelEn: 'left shoulder root pitch', axisType: 'pitch_lateral', neutral: 724, direction: -1, testedChange: 'decrease', testedMotionZh: '左臂向前、向上旋转', motionZh: '控制整条左臂前后转动、上举和下放', group: 'l_arm', mirrorId: 16 },
-  { id: 9, channel: 8, joint: 'l_hip_yaw', labelZh: '左髋旋转轴', labelEn: 'left hip yaw', axisType: 'yaw_vertical', neutral: 500, direction: 1, testedChange: 'decrease', testedMotionZh: '左腿及左脚尖发生镜像旋转', motionZh: '控制左腿及左脚尖内旋、外旋', group: 'l_leg', mirrorId: 1 },
+  { id: 9, channel: 8, joint: 'l_ankle_roll', labelZh: '左踝侧摆轴', labelEn: 'left ankle roll', axisType: 'roll_longitudinal', neutral: 500, direction: 1, testedChange: 'decrease', testedMotionZh: '左脚掌左右侧倾，带动身体重心侧移', motionZh: '控制左踝左右侧摆，与左髋侧摆协同平移重心', group: 'l_leg', mirrorId: 1 },
   { id: 10, channel: 9, joint: 'l_ankle', labelZh: '左踝俯仰轴', labelEn: 'left ankle pitch', axisType: 'pitch_lateral', neutral: 612, direction: 1, testedChange: 'decrease', testedMotionZh: '左踝前后角度改变', motionZh: '控制左脚掌前后倾斜，补偿身体前后重心', group: 'l_leg', mirrorId: 2 },
   { id: 11, channel: 10, joint: 'l_knee', labelZh: '左膝轴', labelEn: 'left knee', axisType: 'pitch_lateral', neutral: 500, direction: 1, testedChange: 'decrease', testedMotionZh: '左膝弯曲', motionZh: '控制左膝弯曲和伸直', group: 'l_leg', mirrorId: 3 },
   { id: 12, channel: 11, joint: 'l_hip_pitch', labelZh: '左髋前后轴', labelEn: 'left hip pitch', axisType: 'pitch_lateral', neutral: 406, direction: -1, testedChange: 'decrease', testedMotionZh: '左大腿向前抬', motionZh: '控制左大腿向前抬或向后摆', group: 'l_leg', mirrorId: 4 },
@@ -29,19 +29,19 @@ const SERVO_LAYOUT_BASE: ServoLayoutBase[] = [
   { id: 16, channel: 15, joint: 'r_shoulder_pitch', labelZh: '右肩根部旋转轴', labelEn: 'right shoulder root pitch', axisType: 'pitch_lateral', neutral: 275, direction: 1, testedChange: 'increase', testedMotionZh: '右臂向前、向上旋转', motionZh: '控制整条右臂前后转动、上举和下放', group: 'r_arm', mirrorId: 8 },
 ];
 
-/** Hinge axis per joint, mirroring simulator/js/robot-scene.js AXIS_BY_JOINT. */
+/** Physical hinge axis per joint. ID1/ID9 are ankle-roll (Z), matching real 5-DOF Tonybot legs. */
 export const AXIS_BY_JOINT: Readonly<Record<JointName, AxisLetter>> = Object.freeze({
-  r_hip_yaw: 'y', r_ankle: 'x', r_knee: 'x', r_hip_pitch: 'x', r_hip_roll: 'z',
+  r_ankle_roll: 'z', r_ankle: 'x', r_knee: 'x', r_hip_pitch: 'x', r_hip_roll: 'z',
   l_shoulder_pitch: 'x', l_shoulder_roll: 'z', l_elbow: 'z',
-  l_hip_yaw: 'y', l_ankle: 'x', l_knee: 'x', l_hip_pitch: 'x', l_hip_roll: 'z',
+  l_ankle_roll: 'z', l_ankle: 'x', l_knee: 'x', l_hip_pitch: 'x', l_hip_roll: 'z',
   r_shoulder_pitch: 'x', r_shoulder_roll: 'z', r_elbow: 'z',
 });
 
 /** Sign converting a semantic joint angle into the model's local rotation. */
 export const VISUAL_SIGN_BY_JOINT: Readonly<Record<JointName, 1 | -1>> = Object.freeze({
-  r_hip_yaw: 1, r_ankle: -1, r_knee: -1, r_hip_pitch: -1, r_hip_roll: -1,
+  r_ankle_roll: 1, r_ankle: -1, r_knee: -1, r_hip_pitch: -1, r_hip_roll: -1,
   l_elbow: -1, l_shoulder_roll: 1, l_shoulder_pitch: -1,
-  l_hip_yaw: 1, l_ankle: -1, l_knee: -1, l_hip_pitch: -1, l_hip_roll: -1,
+  l_ankle_roll: 1, l_ankle: -1, l_knee: -1, l_hip_pitch: -1, l_hip_roll: -1,
   r_elbow: 1, r_shoulder_roll: -1, r_shoulder_pitch: -1,
 });
 
@@ -94,11 +94,15 @@ export const PRESETS: Readonly<Record<string, Pose>> = Object.freeze({
   大鹏展翅: [500, 596, 539, 421, 522, 404, 395, 612, 556, 500, 696, 395, 500, 587, 622, 387],
 });
 
+/** Hiwonder LX-824HV / LX-16A bus servo mechanical span for 0..1000 counts (0.24°/unit). */
+export const SERVO_RANGE_DEG = 240;
+export const SERVO_RANGE_RAD = (SERVO_RANGE_DEG * Math.PI) / 180;
+
 /** Convert a raw 16-channel pose into semantic joint angles (radians). */
 export function poseToJointAngles(pose: Pose): Record<JointName, number> {
   const angles = {} as Record<JointName, number>;
   for (const servo of SERVO_LAYOUT) {
-    angles[servo.joint] = ((pose[servo.channel] - servo.neutral) * servo.direction / 1000) * Math.PI;
+    angles[servo.joint] = ((pose[servo.channel] - servo.neutral) * servo.direction / 1000) * SERVO_RANGE_RAD;
   }
   return angles;
 }
@@ -120,6 +124,6 @@ export function getServoByJoint(joint: JointName): ServoMeta | undefined {
 export function formatServoAngle(channel: number, value: number): string {
   const servo = getServoByChannel(channel);
   if (!servo) return '';
-  const deg = ((value - servo.neutral) * servo.direction / 1000) * 180;
+  const deg = ((value - servo.neutral) * servo.direction / 1000) * SERVO_RANGE_DEG;
   return `${deg > 0 ? '+' : ''}${deg.toFixed(0)}°`;
 }

@@ -9,6 +9,7 @@ import {
   poseToJointAngles,
   SERVO_DIRECTION,
   SERVO_LAYOUT,
+  SERVO_RANGE_DEG,
   STAND_POSE,
   VISUAL_SIGN_BY_JOINT,
 } from '../src/config.ts';
@@ -69,6 +70,20 @@ describe('servo layout and pose contract', () => {
     expect(foot?.collider.restitution).toBe(0.02);
     expect(foot!.initialPosition[1] + foot!.collider.center[1] - foot!.collider.halfExtents[1])
       .toBeCloseTo(0, 5);
+  });
+
+  it('maps ID1/ID9 to ankle roll (Z) with the 240 deg LX-824HV span', () => {
+    expect(SERVO_RANGE_DEG).toBe(240);
+    expect(CHANNEL_TO_JOINT[0]).toBe('r_ankle_roll');
+    expect(CHANNEL_TO_JOINT[8]).toBe('l_ankle_roll');
+    expect(AXIS_BY_JOINT.r_ankle_roll).toBe('z');
+    expect(AXIS_BY_JOINT.l_ankle_roll).toBe('z');
+    expect(VISUAL_SIGN_BY_JOINT.r_ankle_roll).toBe(1);
+    expect(VISUAL_SIGN_BY_JOINT.l_ankle_roll).toBe(1);
+    const rAnkleRoll = DEFAULT_PHYSICS_CONFIG.joints.find((j) => j.joint === 'r_ankle_roll');
+    const lAnkleRoll = DEFAULT_PHYSICS_CONFIG.joints.find((j) => j.joint === 'l_ankle_roll');
+    expect(rAnkleRoll?.bodyB).toBe('r_foot');
+    expect(lAnkleRoll?.bodyB).toBe('l_foot');
   });
 
   it('keeps both feet flat (< 3 deg) on straight-leg calibration pose 104 (ankle sign regression)', () => {

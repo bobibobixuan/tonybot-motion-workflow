@@ -186,6 +186,43 @@ export async function loadTonybotGlb(
   root.position.set(0, 0, 0);
   root.quaternion.identity();
 
+  // The legacy GLB placed ID1/ID9 above hip_roll as `servo_01_r_hip_yaw` /
+  // `servo_09_l_hip_yaw`. On real 16-DOF Tonybot hardware, ID1/ID9 are ankle-roll
+  // servos (Z axis) between ankle-pitch (ID2/ID10) and the foot sole. Reparent
+  // them here with zero world-space rest offset so both FK and physics match.
+  const ankleRollReparents = [
+    {
+      legacyName: 'servo_01_r_hip_yaw',
+      newName: 'servo_01_r_ankle_roll',
+      hipRollName: 'servo_05_r_hip_roll',
+      anklePitchName: 'servo_02_r_ankle',
+      footMeshName: 'mesh_r_foot',
+    },
+    {
+      legacyName: 'servo_09_l_hip_yaw',
+      newName: 'servo_09_l_ankle_roll',
+      hipRollName: 'servo_13_l_hip_roll',
+      anklePitchName: 'servo_10_l_ankle',
+      footMeshName: 'mesh_l_foot',
+    },
+  ] as const;
+
+  for (const spec of ankleRollReparents) {
+    const legacyNode = root.getObjectByName(spec.legacyName);
+    const hipRollNode = root.getObjectByName(spec.hipRollName);
+    const anklePitchNode = root.getObjectByName(spec.anklePitchName);
+    const footMesh = root.getObjectByName(spec.footMeshName);
+    if (legacyNode && hipRollNode && anklePitchNode && footMesh && hipRollNode.parent === legacyNode) {
+      hipRollNode.position.add(legacyNode.position);
+      root.add(hipRollNode);
+      legacyNode.name = spec.newName;
+      legacyNode.position.set(0, 0, 0);
+      legacyNode.quaternion.identity();
+      anklePitchNode.add(legacyNode);
+      legacyNode.add(footMesh);
+    }
+  }
+
   const container = new THREE.Group();
   container.name = 'tonybot_glb_rig';
   container.add(root);

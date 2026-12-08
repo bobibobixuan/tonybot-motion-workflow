@@ -35,6 +35,13 @@ const FIXED_DT = 1 / 240;
 const MAX_STEP_SECONDS = 0.1; // guard against tab-switch time jumps
 const SOLVER_ITERATIONS = 20;
 const INTERNAL_PGS_ITERATIONS = 2;
+/** Reflected gearbox/rotor armature inertia (kg*m^2) for LX-824HV metal-gear
+ *  servos (~N^2 * J_rotor). Keeps small dual-axis transition bodies numerically
+ *  well-conditioned in Rapier's PGS ImpulseJoint solver without distorting mass. */
+const SERVO_ARMATURE_INERTIA = 1e-4;
+/** LX-824HV rated no-load angular speed (~0.2 s / 60 deg ≈ 5.2 rad/s). */
+const LEG_SERVO_SPEED_RAD_S = 5.2;
+const ARM_SERVO_SPEED_RAD_S = 7.3;
 const GROUND_MEMBERSHIP = 0x0001;
 const ROBOT_MEMBERSHIP = 0x0002;
 const GROUND_FILTER = 0xffff;
@@ -206,20 +213,20 @@ export class TonybotPhysicsEngine {
     );
 
     // Robot: membership 0x0002, filter 0x0001 -> never collide with itself.
-    // Colliders flagged `contactsGround: false` (the two hip_yaw_carrier
+    // Colliders flagged `contactsGround: false` (the two ankle_carrier
     // transition bodies) use filter 0x0000 so a fall cannot let them disturb
-    // the torso/thigh ground contact.
+    // the torso/thigh/foot ground contact.
     for (const def of this.config.bodies) {
       const [hx, hy, hz] = def.collider.halfExtents;
       const center = def.collider.center;
       // The real CoM may differ from the visual/collision AABB center.
       const com = def.comOffset ?? center;
       const mass = def.massKg;
-      // Box inertia about its own center (Rapier expects inertia at the CoM).
+      // Box inertia about its own center plus reflected servo armature inertia.
       const inertia: Vec3 = [
-        (mass * (hy * hy + hz * hz)) / 3,
-        (mass * (hx * hx + hz * hz)) / 3,
-        (mass * (hx * hx + hy * hy)) / 3,
+        (mass * (hy * hy + hz * hz)) / 3 + SERVO_ARMATURE_INERTIA,
+        (mass * (hx * hx + hz * hz)) / 3 + SERVO_ARMATURE_INERTIA,
+        (mass * (hx * hx + hy * hy)) / 3 + SERVO_ARMATURE_INERTIA,
       ];
       const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(def.initialPosition[0], def.initialPosition[1], def.initialPosition[2])
@@ -308,19 +315,34 @@ export class TonybotPhysicsEngine {
     const { pitch, roll } = this.servoHoldCorrection();
     const ankleCorrection = pitch * (1 - this.servoHold.hipShare);
     const hipCorrection = pitch * this.servoHold.hipShare;
+    const ankleRollCorrection = -roll * (1 - this.servoHold.hipShare);
+    const hipRollCorrection = roll * this.servoHold.hipShare;
+
+    // Synchronized proportional joint-space ramp (matches bus servo
+    // SerialServoMove(id, pos, duration) so hip/knee/ankle arrive together
+    // instead of desynchronizing during large step transitions).
+    let maxTimeNeeded = 0;
     for (const record of this.joints) {
       const jointName = record.def.joint;
-      const speedLimit = jointName.includes('shoulder') || jointName.includes('elbow') ? 14 : 10;
-      const maxDelta = speedLimit * dt;
-      const error = record.targetRad - record.appliedTargetRad;
-      record.appliedTargetRad += Math.max(-maxDelta, Math.min(maxDelta, error));
+      const speedLimit = jointName.includes('shoulder') || jointName.includes('elbow')
+        ? ARM_SERVO_SPEED_RAD_S
+        : LEG_SERVO_SPEED_RAD_S;
+      const timeNeeded = Math.abs(record.targetRad - record.appliedTargetRad) / speedLimit;
+      if (timeNeeded > maxTimeNeeded) maxTimeNeeded = timeNeeded;
+    }
+    const alpha = maxTimeNeeded > dt ? dt / maxTimeNeeded : 1;
+
+    for (const record of this.joints) {
+      const jointName = record.def.joint;
+      record.appliedTargetRad += (record.targetRad - record.appliedTargetRad) * alpha;
 
       let motorTarget = record.appliedTargetRad;
       if (this.servoHold.enabled) {
         // r_ankle / l_ankle share one sign; r_hip_pitch / l_hip_pitch another.
         if (jointName === 'r_ankle' || jointName === 'l_ankle') motorTarget += ankleCorrection;
         else if (jointName === 'r_hip_pitch' || jointName === 'l_hip_pitch') motorTarget += hipCorrection;
-        else if (jointName === 'r_hip_roll' || jointName === 'l_hip_roll') motorTarget += roll;
+        else if (jointName === 'r_hip_roll' || jointName === 'l_hip_roll') motorTarget += hipRollCorrection;
+        else if (jointName === 'r_ankle_roll' || jointName === 'l_ankle_roll') motorTarget += ankleRollCorrection;
       }
 
       const override = this.pdOverrides[jointName] ?? {};
