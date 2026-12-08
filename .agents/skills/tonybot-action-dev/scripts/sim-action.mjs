@@ -168,6 +168,7 @@ async function main() {
       let everFallen = false;
       let firstFallTime = null;
       let firstFallFrame = null;
+      let firstFallDetail = null;
       let maxJointError = { servoId: 1, joint: 'r_ankle_roll', errorDeg: 0, time: 0 };
 
       for (let step = 0; step < totalSteps; step++) {
@@ -188,6 +189,17 @@ async function main() {
           everFallen = true;
           firstFallTime = Number(t.toFixed(2));
           firstFallFrame = timeline.currentFrameIndex;
+          const dir = Math.abs(tel.torsoPitchDeg) >= Math.abs(tel.torsoRollDeg)
+            ? (tel.torsoPitchDeg > 0 ? 'forward_pitch' : 'backward_pitch')
+            : (tel.torsoRollDeg > 0 ? 'right_roll' : 'left_roll');
+          firstFallDetail = {
+            direction: dir,
+            pitchDeg: Number(tel.torsoPitchDeg.toFixed(1)),
+            rollDeg: Number(tel.torsoRollDeg.toFixed(1)),
+            comCm: tel.stability.com.map((v) => Number((v * 100).toFixed(1))),
+            marginMm: Number((tel.stability.stabilityMarginMeters * 1000).toFixed(1)),
+            feet: tel.feetGrounded,
+          };
         }
         if (Math.abs(tel.maxJointError.errorDeg) > Math.abs(maxJointError.errorDeg)) {
           maxJointError = {
@@ -244,6 +256,7 @@ async function main() {
           everFallen,
           firstFallTime,
           firstFallFrame,
+          firstFallDetail,
           minMarginMm: Number(minMarginMm.toFixed(1)),
           maxComYCm: Number(maxComYCm.toFixed(1)),
           maxComSpeedCmS: Number(maxSpeedCmS.toFixed(1)),
@@ -276,7 +289,13 @@ async function main() {
       console.log(`  maxTilt=${m.maxTiltDeg}° pitchRange=[${m.pitchRangeDeg[0]}°, ${m.pitchRangeDeg[1]}°] minMargin=${m.minMarginMm}mm`);
       console.log(`  maxComY=${m.maxComYCm}cm maxSpeed=${m.maxComSpeedCmS}cm/s singleFoot=${m.singleFootSeconds}s airborne=${m.airborneSeconds}s`);
       console.log(`  maxJointError=ID${m.maxJointError.servoId}(${m.maxJointError.joint}) ${m.maxJointError.errorDeg}° @${m.maxJointError.time}s`);
-      if (m.everFallen) console.log(`  firstFall=@${m.firstFallTime}s (f${m.firstFallFrame})`);
+      if (m.everFallen) {
+        const d = m.firstFallDetail;
+        console.log(
+          `  firstFall=@${m.firstFallTime}s (f${m.firstFallFrame}) dir=${d.direction} ` +
+          `P=${d.pitchDeg}° R=${d.rollDeg}° com=[${d.comCm.join(',')}]cm margin=${d.marginMm}mm feet=[${d.feet.join(',')}]`
+        );
+      }
       if (summary.staticErrors.length) {
         console.log('  STATIC ERRORS:');
         for (const err of summary.staticErrors) console.log(`    - ${err}`);

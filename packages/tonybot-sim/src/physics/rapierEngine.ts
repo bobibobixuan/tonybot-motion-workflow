@@ -492,11 +492,28 @@ export class TonybotPhysicsEngine {
   private isFootGrounded(footId: 'r_foot' | 'l_foot'): boolean {
     const record = this.records.get(footId);
     if (!record) return false;
-    let grounded = false;
+    let hasPair = false;
     this.world.narrowPhase.contactPairsWith(record.collider.handle, (otherHandle) => {
-      if (otherHandle === this.groundCollider.handle) grounded = true;
+      if (otherHandle === this.groundCollider.handle) hasPair = true;
     });
-    return grounded;
+    if (!hasPair) return false;
+    // Rapier retains narrow-phase pairs across speculative/broadphase margin (~8 cm);
+    // verify at least one corner of the foot collider actually touches the y = 0 floor.
+    const pos = record.body.translation();
+    const q = quat.fromBody(record.body);
+    const [cx, cy, cz] = record.def.collider.center;
+    const [hx, hy, hz] = record.def.collider.halfExtents;
+    let minY = Infinity;
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const offset = quat.rotate(q, [cx + sx * hx, cy + sy * hy, cz + sz * hz]);
+          const wy = pos.y + offset[1];
+          if (wy < minY) minY = wy;
+        }
+      }
+    }
+    return minY <= 0.008;
   }
 
   private refreshTelemetry(): void {
