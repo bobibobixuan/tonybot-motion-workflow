@@ -1,0 +1,2459 @@
+{
+  "total": 200,
+  "categories": [
+    {
+      "key": "choreography",
+      "name": "Choreography"
+    },
+    {
+      "key": "dance",
+      "name": "Dance"
+    },
+    {
+      "key": "floor",
+      "name": "Floor"
+    },
+    {
+      "key": "greeting",
+      "name": "Greeting"
+    },
+    {
+      "key": "kick",
+      "name": "Kick"
+    },
+    {
+      "key": "locomotion",
+      "name": "Locomotion"
+    },
+    {
+      "key": "manipulation",
+      "name": "Manipulation"
+    },
+    {
+      "key": "other",
+      "name": "Other"
+    },
+    {
+      "key": "posture",
+      "name": "Posture"
+    },
+    {
+      "key": "punch",
+      "name": "Punch"
+    },
+    {
+      "key": "slide",
+      "name": "Slide"
+    },
+    {
+      "key": "squat",
+      "name": "Squat"
+    },
+    {
+      "key": "twist",
+      "name": "Twist"
+    }
+  ],
+  "actions": [
+    {
+      "id": 0,
+      "name": "0号立正",
+      "slug": "action-0-0",
+      "labels": {
+        "zh-CN": "0号立正",
+        "en-US": "Stand at Attention"
+      },
+      "category": "posture",
+      "frame_count": 1,
+      "total_duration": 1200
+    },
+    {
+      "id": 1,
+      "name": "1号前进",
+      "slug": "action-1-1",
+      "labels": {
+        "zh-CN": "1号前进",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 10,
+      "total_duration": 580
+    },
+    {
+      "id": 2,
+      "name": "2号后退",
+      "slug": "action-2-2",
+      "labels": {
+        "zh-CN": "2号后退",
+        "en-US": "Backward"
+      },
+      "category": "locomotion",
+      "frame_count": 10,
+      "total_duration": 580
+    },
+    {
+      "id": 3,
+      "name": "3号单脚左转",
+      "slug": "action-3-3",
+      "labels": {
+        "zh-CN": "3号单脚左转",
+        "en-US": "Single-Foot Left Turn"
+      },
+      "category": "locomotion",
+      "frame_count": 6,
+      "total_duration": 380
+    },
+    {
+      "id": 4,
+      "name": "4号单脚右转",
+      "slug": "action-4-4",
+      "labels": {
+        "zh-CN": "4号单脚右转",
+        "en-US": "Single-Foot Right Turn"
+      },
+      "category": "locomotion",
+      "frame_count": 6,
+      "total_duration": 380
+    },
+    {
+      "id": 7,
+      "name": "7号俯卧撑",
+      "slug": "action-7-7",
+      "labels": {
+        "zh-CN": "7号俯卧撑",
+        "en-US": "Push-up"
+      },
+      "category": "floor",
+      "frame_count": 20,
+      "total_duration": 9200
+    },
+    {
+      "id": 8,
+      "name": "8号仰卧起坐",
+      "slug": "action-8-8",
+      "labels": {
+        "zh-CN": "8号仰卧起坐",
+        "en-US": "Sit-up"
+      },
+      "category": "floor",
+      "frame_count": 19,
+      "total_duration": 11300
+    },
+    {
+      "id": 9,
+      "name": "9号挥手",
+      "slug": "action-9-9",
+      "labels": {
+        "zh-CN": "9号挥手",
+        "en-US": "Wave"
+      },
+      "category": "greeting",
+      "frame_count": 11,
+      "total_duration": 3100
+    },
+    {
+      "id": 10,
+      "name": "10号鞠躬",
+      "slug": "action-10-10",
+      "labels": {
+        "zh-CN": "10号鞠躬",
+        "en-US": "Bow"
+      },
+      "category": "posture",
+      "frame_count": 7,
+      "total_duration": 4000
+    },
+    {
+      "id": 11,
+      "name": "11号左侧滑",
+      "slug": "action-11-11",
+      "labels": {
+        "zh-CN": "11号左侧滑",
+        "en-US": "Left Slide"
+      },
+      "category": "slide",
+      "frame_count": 6,
+      "total_duration": 600
+    },
+    {
+      "id": 12,
+      "name": "12号右侧滑",
+      "slug": "action-12-12",
+      "labels": {
+        "zh-CN": "12号右侧滑",
+        "en-US": "Right Slide"
+      },
+      "category": "slide",
+      "frame_count": 6,
+      "total_duration": 600
+    },
+    {
+      "id": 15,
+      "name": "15号开怀大笑",
+      "slug": "action-15-15",
+      "labels": {
+        "zh-CN": "15号开怀大笑",
+        "en-US": "Big Laugh"
+      },
+      "category": "other",
+      "frame_count": 22,
+      "total_duration": 8400
+    },
+    {
+      "id": 16,
+      "name": "16号下蹲 ",
+      "slug": "action-16-16",
+      "labels": {
+        "zh-CN": "16号下蹲 ",
+        "en-US": "Squat"
+      },
+      "category": "squat",
+      "frame_count": 1,
+      "total_duration": 1200
+    },
+    {
+      "id": 17,
+      "name": "17号大鹏展翅",
+      "slug": "action-17-17",
+      "labels": {
+        "zh-CN": "17号大鹏展翅",
+        "en-US": "Spread Wings"
+      },
+      "category": "other",
+      "frame_count": 30,
+      "total_duration": 10700
+    },
+    {
+      "id": 18,
+      "name": "18号循环前进第一步",
+      "slug": "action-18-18",
+      "labels": {
+        "zh-CN": "18号循环前进第一步",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 1,
+      "total_duration": 300
+    },
+    {
+      "id": 19,
+      "name": "19号快速立正",
+      "slug": "action-19-19",
+      "labels": {
+        "zh-CN": "19号快速立正",
+        "en-US": "Stand at Attention"
+      },
+      "category": "posture",
+      "frame_count": 1,
+      "total_duration": 500
+    },
+    {
+      "id": 21,
+      "name": "21号循环前进",
+      "slug": "action-21-21",
+      "labels": {
+        "zh-CN": "21号循环前进",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 4,
+      "total_duration": 1200
+    },
+    {
+      "id": 22,
+      "name": "22号循环后退",
+      "slug": "action-22-22",
+      "labels": {
+        "zh-CN": "22号循环后退",
+        "en-US": "Backward"
+      },
+      "category": "locomotion",
+      "frame_count": 4,
+      "total_duration": 1600
+    },
+    {
+      "id": 23,
+      "name": "23号左转(原地)",
+      "slug": "action-23-23",
+      "labels": {
+        "zh-CN": "23号左转(原地)",
+        "en-US": "Left Turn (In Place)"
+      },
+      "category": "locomotion",
+      "frame_count": 4,
+      "total_duration": 500
+    },
+    {
+      "id": 24,
+      "name": "24号右转(原地)",
+      "slug": "action-24-24",
+      "labels": {
+        "zh-CN": "24号右转(原地)",
+        "en-US": "Right Turn (In Place)"
+      },
+      "category": "locomotion",
+      "frame_count": 4,
+      "total_duration": 500
+    },
+    {
+      "id": 25,
+      "name": "25号循环前进_右脚先_",
+      "slug": "action-25-25",
+      "labels": {
+        "zh-CN": "25号循环前进_右脚先_",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 4,
+      "total_duration": 1200
+    },
+    {
+      "id": 26,
+      "name": "26号抱娃娃",
+      "slug": "action-26-26",
+      "labels": {
+        "zh-CN": "26号抱娃娃",
+        "en-US": "Hold Baby"
+      },
+      "category": "other",
+      "frame_count": 3,
+      "total_duration": 1600
+    },
+    {
+      "id": 27,
+      "name": "27号伸右手",
+      "slug": "action-27-27",
+      "labels": {
+        "zh-CN": "27号伸右手",
+        "en-US": "Reach Right Hand"
+      },
+      "category": "other",
+      "frame_count": 2,
+      "total_duration": 1100
+    },
+    {
+      "id": 28,
+      "name": "28号双手向前支撑",
+      "slug": "action-28-28",
+      "labels": {
+        "zh-CN": "28号双手向前支撑",
+        "en-US": "Two-Hand Forward Support"
+      },
+      "category": "other",
+      "frame_count": 1,
+      "total_duration": 50
+    },
+    {
+      "id": 29,
+      "name": "29号双手向后支撑",
+      "slug": "action-29-29",
+      "labels": {
+        "zh-CN": "29号双手向后支撑",
+        "en-US": "Two-Hand Backward Support"
+      },
+      "category": "other",
+      "frame_count": 1,
+      "total_duration": 50
+    },
+    {
+      "id": 30,
+      "name": "30号下蹲立正",
+      "slug": "action-30-30",
+      "labels": {
+        "zh-CN": "30号下蹲立正",
+        "en-US": "Stand at Attention"
+      },
+      "category": "squat",
+      "frame_count": 1,
+      "total_duration": 1200
+    },
+    {
+      "id": 31,
+      "name": "31号下蹲前进",
+      "slug": "action-31-31",
+      "labels": {
+        "zh-CN": "31号下蹲前进",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 6,
+      "total_duration": 2000
+    },
+    {
+      "id": 32,
+      "name": "32号循迹前进第一步",
+      "slug": "action-32-32",
+      "labels": {
+        "zh-CN": "32号循迹前进第一步",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 1,
+      "total_duration": 300
+    },
+    {
+      "id": 33,
+      "name": "33号循迹前进第二步",
+      "slug": "action-33-33",
+      "labels": {
+        "zh-CN": "33号循迹前进第二步",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 3,
+      "total_duration": 900
+    },
+    {
+      "id": 34,
+      "name": "34号左转(前进)",
+      "slug": "action-34-34",
+      "labels": {
+        "zh-CN": "34号左转(前进)",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 7,
+      "total_duration": 1050
+    },
+    {
+      "id": 35,
+      "name": "35号右转(前进)",
+      "slug": "action-35-35",
+      "labels": {
+        "zh-CN": "35号右转(前进)",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 6,
+      "total_duration": 900
+    },
+    {
+      "id": 36,
+      "name": "36号左转过渡",
+      "slug": "action-36-36",
+      "labels": {
+        "zh-CN": "36号左转过渡",
+        "en-US": "Left Turn Transition"
+      },
+      "category": "locomotion",
+      "frame_count": 1,
+      "total_duration": 500
+    },
+    {
+      "id": 37,
+      "name": "37号右转过渡",
+      "slug": "action-37-37",
+      "labels": {
+        "zh-CN": "37号右转过渡",
+        "en-US": "Right Turn Transition"
+      },
+      "category": "locomotion",
+      "frame_count": 1,
+      "total_duration": 500
+    },
+    {
+      "id": 38,
+      "name": "38号循迹左转过渡",
+      "slug": "action-38-38",
+      "labels": {
+        "zh-CN": "38号循迹左转过渡",
+        "en-US": "Left Turn Transition"
+      },
+      "category": "locomotion",
+      "frame_count": 1,
+      "total_duration": 500
+    },
+    {
+      "id": 39,
+      "name": "39号循迹右转过渡",
+      "slug": "action-39-39",
+      "labels": {
+        "zh-CN": "39号循迹右转过渡",
+        "en-US": "Right Turn Transition"
+      },
+      "category": "locomotion",
+      "frame_count": 1,
+      "total_duration": 500
+    },
+    {
+      "id": 48,
+      "name": "48号介绍动作",
+      "slug": "action-48-48",
+      "labels": {
+        "zh-CN": "48号介绍动作",
+        "en-US": "Intro Action"
+      },
+      "category": "other",
+      "frame_count": 7,
+      "total_duration": 5000
+    },
+    {
+      "id": 49,
+      "name": "49号原地踏步",
+      "slug": "action-49-49",
+      "labels": {
+        "zh-CN": "49号原地踏步",
+        "en-US": "March in Place"
+      },
+      "category": "other",
+      "frame_count": 16,
+      "total_duration": 3500
+    },
+    {
+      "id": 50,
+      "name": "50号扭腰",
+      "slug": "action-50-50",
+      "labels": {
+        "zh-CN": "50号扭腰",
+        "en-US": "Waist Twist"
+      },
+      "category": "twist",
+      "frame_count": 5,
+      "total_duration": 3200
+    },
+    {
+      "id": 51,
+      "name": "51号左侧踢",
+      "slug": "action-51-51",
+      "labels": {
+        "zh-CN": "51号左侧踢",
+        "en-US": "Left Kick"
+      },
+      "category": "kick",
+      "frame_count": 5,
+      "total_duration": 900
+    },
+    {
+      "id": 52,
+      "name": "52号右侧踢",
+      "slug": "action-52-52",
+      "labels": {
+        "zh-CN": "52号右侧踢",
+        "en-US": "Right Kick"
+      },
+      "category": "kick",
+      "frame_count": 5,
+      "total_duration": 900
+    },
+    {
+      "id": 53,
+      "name": "53号左弯勾拳2",
+      "slug": "action-53-53-2",
+      "labels": {
+        "zh-CN": "53号左弯勾拳2",
+        "en-US": "Left Hook 2"
+      },
+      "category": "punch",
+      "frame_count": 4,
+      "total_duration": 1600
+    },
+    {
+      "id": 54,
+      "name": "54号右弯勾拳2",
+      "slug": "action-54-54-2",
+      "labels": {
+        "zh-CN": "54号右弯勾拳2",
+        "en-US": "Right Hook 2"
+      },
+      "category": "punch",
+      "frame_count": 4,
+      "total_duration": 1600
+    },
+    {
+      "id": 55,
+      "name": "55号左脚射门",
+      "slug": "action-55-55",
+      "labels": {
+        "zh-CN": "55号左脚射门",
+        "en-US": "Left Foot Shoot"
+      },
+      "category": "kick",
+      "frame_count": 7,
+      "total_duration": 2450
+    },
+    {
+      "id": 56,
+      "name": "56号右脚射门",
+      "slug": "action-56-56",
+      "labels": {
+        "zh-CN": "56号右脚射门",
+        "en-US": "Right Foot Shoot"
+      },
+      "category": "kick",
+      "frame_count": 7,
+      "total_duration": 2450
+    },
+    {
+      "id": 57,
+      "name": "57号左勾拳2",
+      "slug": "action-57-57-2",
+      "labels": {
+        "zh-CN": "57号左勾拳2",
+        "en-US": "Left Hook 2"
+      },
+      "category": "punch",
+      "frame_count": 5,
+      "total_duration": 1100
+    },
+    {
+      "id": 58,
+      "name": "58号右勾拳2",
+      "slug": "action-58-58-2",
+      "labels": {
+        "zh-CN": "58号右勾拳2",
+        "en-US": "Right Hook 2"
+      },
+      "category": "punch",
+      "frame_count": 5,
+      "total_duration": 1100
+    },
+    {
+      "id": 59,
+      "name": "59号前进拳击",
+      "slug": "action-59-59",
+      "labels": {
+        "zh-CN": "59号前进拳击",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 6,
+      "total_duration": 1500
+    },
+    {
+      "id": 60,
+      "name": "60号下蹲拳",
+      "slug": "action-60-60",
+      "labels": {
+        "zh-CN": "60号下蹲拳",
+        "en-US": "Squat"
+      },
+      "category": "punch",
+      "frame_count": 4,
+      "total_duration": 2750
+    },
+    {
+      "id": 61,
+      "name": "61号咏春拳",
+      "slug": "action-61-61",
+      "labels": {
+        "zh-CN": "61号咏春拳",
+        "en-US": "Wing Chun"
+      },
+      "category": "punch",
+      "frame_count": 10,
+      "total_duration": 2600
+    },
+    {
+      "id": 62,
+      "name": "62号捶胸",
+      "slug": "action-62-62",
+      "labels": {
+        "zh-CN": "62号捶胸",
+        "en-US": "Chest Pound"
+      },
+      "category": "other",
+      "frame_count": 20,
+      "total_duration": 6900
+    },
+    {
+      "id": 63,
+      "name": "63号go_forward",
+      "slug": "action-63-63-go-forward",
+      "labels": {
+        "zh-CN": "63号go_forward",
+        "en-US": "63号go_forward"
+      },
+      "category": "locomotion",
+      "frame_count": 10,
+      "total_duration": 900
+    },
+    {
+      "id": 64,
+      "name": "64号go_forward_end",
+      "slug": "action-64-64-go-forward-end",
+      "labels": {
+        "zh-CN": "64号go_forward_end",
+        "en-US": "64号go_forward_end"
+      },
+      "category": "locomotion",
+      "frame_count": 3,
+      "total_duration": 800
+    },
+    {
+      "id": 65,
+      "name": "65号turn_left_small_step",
+      "slug": "action-65-65-turn-left-small-step",
+      "labels": {
+        "zh-CN": "65号turn_left_small_step",
+        "en-US": "65号turn_left_small_step"
+      },
+      "category": "locomotion",
+      "frame_count": 6,
+      "total_duration": 1200
+    },
+    {
+      "id": 66,
+      "name": "66号turn_right_small_step",
+      "slug": "action-66-66-turn-right-small-step",
+      "labels": {
+        "zh-CN": "66号turn_right_small_step",
+        "en-US": "66号turn_right_small_step"
+      },
+      "category": "locomotion",
+      "frame_count": 6,
+      "total_duration": 1200
+    },
+    {
+      "id": 67,
+      "name": "67号go_forward_first",
+      "slug": "action-67-67-go-forward-first",
+      "labels": {
+        "zh-CN": "67号go_forward_first",
+        "en-US": "67号go_forward_first"
+      },
+      "category": "locomotion",
+      "frame_count": 10,
+      "total_duration": 2750
+    },
+    {
+      "id": 68,
+      "name": "68号下蹲抓方块",
+      "slug": "action-68-68",
+      "labels": {
+        "zh-CN": "68号下蹲抓方块",
+        "en-US": "Squat"
+      },
+      "category": "squat",
+      "frame_count": 6,
+      "total_duration": 5500
+    },
+    {
+      "id": 69,
+      "name": "69号抓取右转一小步",
+      "slug": "action-69-69",
+      "labels": {
+        "zh-CN": "69号抓取右转一小步",
+        "en-US": "69号抓取右转一小步"
+      },
+      "category": "locomotion",
+      "frame_count": 6,
+      "total_duration": 1450
+    },
+    {
+      "id": 70,
+      "name": "70号夹着放下",
+      "slug": "action-70-70",
+      "labels": {
+        "zh-CN": "70号夹着放下",
+        "en-US": "70号夹着放下"
+      },
+      "category": "manipulation",
+      "frame_count": 5,
+      "total_duration": 3600
+    },
+    {
+      "id": 71,
+      "name": "71号向前走俩步",
+      "slug": "action-71-71",
+      "labels": {
+        "zh-CN": "71号向前走俩步",
+        "en-US": "71号向前走俩步"
+      },
+      "category": "other",
+      "frame_count": 15,
+      "total_duration": 4700
+    },
+    {
+      "id": 72,
+      "name": "72号后退俩步",
+      "slug": "action-72-72",
+      "labels": {
+        "zh-CN": "72号后退俩步",
+        "en-US": "Backward"
+      },
+      "category": "locomotion",
+      "frame_count": 15,
+      "total_duration": 5900
+    },
+    {
+      "id": 73,
+      "name": "73号向左转7步",
+      "slug": "action-73-73-7",
+      "labels": {
+        "zh-CN": "73号向左转7步",
+        "en-US": "73号向左转7步"
+      },
+      "category": "locomotion",
+      "frame_count": 56,
+      "total_duration": 8400
+    },
+    {
+      "id": 74,
+      "name": "74号右转7步",
+      "slug": "action-74-74-7",
+      "labels": {
+        "zh-CN": "74号右转7步",
+        "en-US": "74号右转7步"
+      },
+      "category": "locomotion",
+      "frame_count": 42,
+      "total_duration": 6300
+    },
+    {
+      "id": 75,
+      "name": "75号原地左转90°",
+      "slug": "action-75-75-90",
+      "labels": {
+        "zh-CN": "75号原地左转90°",
+        "en-US": "75号原地左转90°"
+      },
+      "category": "locomotion",
+      "frame_count": 24,
+      "total_duration": 3000
+    },
+    {
+      "id": 76,
+      "name": "76号原地右转",
+      "slug": "action-76-76",
+      "labels": {
+        "zh-CN": "76号原地右转",
+        "en-US": "76号原地右转"
+      },
+      "category": "locomotion",
+      "frame_count": 24,
+      "total_duration": 3000
+    },
+    {
+      "id": 77,
+      "name": "77号下蹲前进6步",
+      "slug": "action-77-77-6",
+      "labels": {
+        "zh-CN": "77号下蹲前进6步",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 38,
+      "total_duration": 11400
+    },
+    {
+      "id": 78,
+      "name": "78号抓取（头顶）",
+      "slug": "action-78-78",
+      "labels": {
+        "zh-CN": "78号抓取（头顶）",
+        "en-US": "78号抓取（头顶）"
+      },
+      "category": "manipulation",
+      "frame_count": 7,
+      "total_duration": 7300
+    },
+    {
+      "id": 79,
+      "name": "79号放下（头顶）",
+      "slug": "action-79-79",
+      "labels": {
+        "zh-CN": "79号放下（头顶）",
+        "en-US": "79号放下（头顶）"
+      },
+      "category": "manipulation",
+      "frame_count": 7,
+      "total_duration": 5900
+    },
+    {
+      "id": 80,
+      "name": "80号抓着前进第一步（头顶）",
+      "slug": "action-80-80",
+      "labels": {
+        "zh-CN": "80号抓着前进第一步（头顶）",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 1,
+      "total_duration": 300
+    },
+    {
+      "id": 81,
+      "name": "81号抓着走（头顶）1",
+      "slug": "action-81-81-1",
+      "labels": {
+        "zh-CN": "81号抓着走（头顶）1",
+        "en-US": "81号抓着走（头顶）1"
+      },
+      "category": "manipulation",
+      "frame_count": 4,
+      "total_duration": 1200
+    },
+    {
+      "id": 96,
+      "name": "96号back_fast",
+      "slug": "action-96-96-back-fast",
+      "labels": {
+        "zh-CN": "96号back_fast",
+        "en-US": "96号back_fast"
+      },
+      "category": "locomotion",
+      "frame_count": 4,
+      "total_duration": 1000
+    },
+    {
+      "id": 101,
+      "name": "101号后倒站立",
+      "slug": "action-101-101",
+      "labels": {
+        "zh-CN": "101号后倒站立",
+        "en-US": "Back Fall Stand"
+      },
+      "category": "other",
+      "frame_count": 7,
+      "total_duration": 4600
+    },
+    {
+      "id": 102,
+      "name": "102号前倒站立2",
+      "slug": "action-102-102-2",
+      "labels": {
+        "zh-CN": "102号前倒站立2",
+        "en-US": "Forward Fall Stand 2"
+      },
+      "category": "other",
+      "frame_count": 9,
+      "total_duration": 5400
+    },
+    {
+      "id": 103,
+      "name": "103号体操",
+      "slug": "action-103-103",
+      "labels": {
+        "zh-CN": "103号体操",
+        "en-US": "Gymnastics"
+      },
+      "category": "choreography",
+      "frame_count": 12,
+      "total_duration": 6900
+    },
+    {
+      "id": 104,
+      "name": "104号（校准）",
+      "slug": "action-104-104",
+      "labels": {
+        "zh-CN": "104号（校准）",
+        "en-US": "104号（校准）"
+      },
+      "category": "other",
+      "frame_count": 1,
+      "total_duration": 1000
+    },
+    {
+      "id": 150,
+      "name": "150号街舞",
+      "slug": "action-150-150",
+      "labels": {
+        "zh-CN": "150号街舞",
+        "en-US": "Street Dance"
+      },
+      "category": "dance",
+      "frame_count": 136,
+      "total_duration": 50400
+    },
+    {
+      "id": 151,
+      "name": "151号江南STYLE舞蹈",
+      "slug": "action-151-151-style",
+      "labels": {
+        "zh-CN": "151号江南STYLE舞蹈",
+        "en-US": "151号江南STYLE舞蹈"
+      },
+      "category": "dance",
+      "frame_count": 227,
+      "total_duration": 67140
+    },
+    {
+      "id": 152,
+      "name": "152号小苹果舞蹈",
+      "slug": "action-152-152",
+      "labels": {
+        "zh-CN": "152号小苹果舞蹈",
+        "en-US": "152号小苹果舞蹈"
+      },
+      "category": "dance",
+      "frame_count": 182,
+      "total_duration": 81100
+    },
+    {
+      "id": 153,
+      "name": "153号La Song舞蹈",
+      "slug": "action-153-153-la-song",
+      "labels": {
+        "zh-CN": "153号La Song舞蹈",
+        "en-US": "153号La Song舞蹈"
+      },
+      "category": "dance",
+      "frame_count": 138,
+      "total_duration": 55500
+    },
+    {
+      "id": 154,
+      "name": "154号倍儿爽舞蹈",
+      "slug": "action-154-154",
+      "labels": {
+        "zh-CN": "154号倍儿爽舞蹈",
+        "en-US": "154号倍儿爽舞蹈"
+      },
+      "category": "dance",
+      "frame_count": 206,
+      "total_duration": 63190
+    },
+    {
+      "id": 155,
+      "name": "155号fantastic baby舞蹈",
+      "slug": "action-155-155-fantastic-baby",
+      "labels": {
+        "zh-CN": "155号fantastic baby舞蹈",
+        "en-US": "155号fantastic baby舞蹈"
+      },
+      "category": "dance",
+      "frame_count": 178,
+      "total_duration": 64800
+    },
+    {
+      "id": 156,
+      "name": "156号超级冠军舞蹈",
+      "slug": "action-156-156",
+      "labels": {
+        "zh-CN": "156号超级冠军舞蹈",
+        "en-US": "156号超级冠军舞蹈"
+      },
+      "category": "dance",
+      "frame_count": 193,
+      "total_duration": 83250
+    },
+    {
+      "id": 157,
+      "name": "157号青春修炼手册舞蹈",
+      "slug": "action-157-157",
+      "labels": {
+        "zh-CN": "157号青春修炼手册舞蹈",
+        "en-US": "157号青春修炼手册舞蹈"
+      },
+      "category": "dance",
+      "frame_count": 166,
+      "total_duration": 82030
+    },
+    {
+      "id": 158,
+      "name": "158号爱出发舞蹈",
+      "slug": "action-158-158",
+      "labels": {
+        "zh-CN": "158号爱出发舞蹈",
+        "en-US": "158号爱出发舞蹈"
+      },
+      "category": "dance",
+      "frame_count": 237,
+      "total_duration": 82800
+    },
+    {
+      "id": 159,
+      "name": "159号自制舞蹈",
+      "slug": "action-159-159",
+      "labels": {
+        "zh-CN": "159号自制舞蹈",
+        "en-US": "159号自制舞蹈"
+      },
+      "category": "dance",
+      "frame_count": 49,
+      "total_duration": 23600
+    },
+    {
+      "id": 160,
+      "name": "160号科目三舞蹈",
+      "slug": "action-160-160",
+      "labels": {
+        "zh-CN": "160号科目三舞蹈",
+        "en-US": "Subject Three Dance"
+      },
+      "category": "dance",
+      "frame_count": 78,
+      "total_duration": 26400
+    },
+    {
+      "id": 161,
+      "name": "161号科目三加强版",
+      "slug": "action-161-161",
+      "labels": {
+        "zh-CN": "161号科目三加强版",
+        "en-US": "Subject Three Dance"
+      },
+      "category": "dance",
+      "frame_count": 80,
+      "total_duration": 20000
+    },
+    {
+      "id": 162,
+      "name": "162号科目三完整版",
+      "slug": "action-162-162",
+      "labels": {
+        "zh-CN": "162号科目三完整版",
+        "en-US": "Subject Three Dance"
+      },
+      "category": "dance",
+      "frame_count": 312,
+      "total_duration": 64040
+    },
+    {
+      "id": 163,
+      "name": "163号电摇",
+      "slug": "action-163-163",
+      "labels": {
+        "zh-CN": "163号电摇",
+        "en-US": "Electric Shake"
+      },
+      "category": "other",
+      "frame_count": 92,
+      "total_duration": 35800
+    },
+    {
+      "id": 164,
+      "name": "164号工业校歌初稿",
+      "slug": "action-164-164",
+      "labels": {
+        "zh-CN": "164号工业校歌初稿",
+        "en-US": "Industrial School Song"
+      },
+      "category": "choreography",
+      "frame_count": 694,
+      "total_duration": 250650
+    },
+    {
+      "id": 165,
+      "name": "165号工业校歌逐拍精细版",
+      "slug": "action-165-165",
+      "labels": {
+        "zh-CN": "165号工业校歌逐拍精细版",
+        "en-US": "Industrial School Song"
+      },
+      "category": "choreography",
+      "frame_count": 667,
+      "total_duration": 247320
+    },
+    {
+      "id": 166,
+      "name": "166号工业校歌PartA",
+      "slug": "action-166-166-parta",
+      "labels": {
+        "zh-CN": "166号工业校歌PartA",
+        "en-US": "Industrial School Song"
+      },
+      "category": "choreography",
+      "frame_count": 360,
+      "total_duration": 126360
+    },
+    {
+      "id": 167,
+      "name": "167号工业校歌队列广播体操版A",
+      "slug": "action-167-167-a",
+      "labels": {
+        "zh-CN": "167号工业校歌队列广播体操版A",
+        "en-US": "Gymnastics"
+      },
+      "category": "choreography",
+      "frame_count": 301,
+      "total_duration": 114150
+    },
+    {
+      "id": 168,
+      "name": "168号工业校歌队列广播体操版B",
+      "slug": "action-168-168-b",
+      "labels": {
+        "zh-CN": "168号工业校歌队列广播体操版B",
+        "en-US": "Gymnastics"
+      },
+      "category": "choreography",
+      "frame_count": 257,
+      "total_duration": 104820
+    },
+    {
+      "id": 169,
+      "name": "169号工业校歌队列广播体操合并版",
+      "slug": "action-169-169",
+      "labels": {
+        "zh-CN": "169号工业校歌队列广播体操合并版",
+        "en-US": "Gymnastics"
+      },
+      "category": "choreography",
+      "frame_count": 193,
+      "total_duration": 76000
+    },
+    {
+      "id": 170,
+      "name": "170号霹雳舞炫技版",
+      "slug": "action-170-170",
+      "labels": {
+        "zh-CN": "170号霹雳舞炫技版",
+        "en-US": "Breakdance"
+      },
+      "category": "dance",
+      "frame_count": 184,
+      "total_duration": 66830
+    },
+    {
+      "id": 199,
+      "name": "军礼_原创",
+      "slug": "action-199",
+      "labels": {
+        "zh-CN": "军礼_原创",
+        "en-US": "军礼_原创"
+      },
+      "category": "other",
+      "frame_count": 5,
+      "total_duration": 880
+    },
+    {
+      "id": 201,
+      "name": "201号科目三预备律动",
+      "slug": "action-201-201",
+      "labels": {
+        "zh-CN": "201号科目三预备律动",
+        "en-US": "Subject Three Dance"
+      },
+      "category": "dance",
+      "frame_count": 7,
+      "total_duration": 960
+    },
+    {
+      "id": 202,
+      "name": "202号科目三切分锁点",
+      "slug": "action-202-202",
+      "labels": {
+        "zh-CN": "202号科目三切分锁点",
+        "en-US": "Subject Three Dance"
+      },
+      "category": "dance",
+      "frame_count": 6,
+      "total_duration": 820
+    },
+    {
+      "id": 203,
+      "name": "203号科目三收束锁点",
+      "slug": "action-203-203",
+      "labels": {
+        "zh-CN": "203号科目三收束锁点",
+        "en-US": "Subject Three Dance"
+      },
+      "category": "dance",
+      "frame_count": 5,
+      "total_duration": 820
+    },
+    {
+      "id": 301,
+      "name": "301号站姿基座",
+      "slug": "action-301-301",
+      "labels": {
+        "zh-CN": "301号站姿基座",
+        "en-US": "Stance Base"
+      },
+      "category": "posture",
+      "frame_count": 1,
+      "total_duration": 1200
+    },
+    {
+      "id": 302,
+      "name": "302号快速回正",
+      "slug": "action-302-302",
+      "labels": {
+        "zh-CN": "302号快速回正",
+        "en-US": "Quick Reset"
+      },
+      "category": "posture",
+      "frame_count": 1,
+      "total_duration": 500
+    },
+    {
+      "id": 303,
+      "name": "303号礼貌鞠躬",
+      "slug": "action-303-303",
+      "labels": {
+        "zh-CN": "303号礼貌鞠躬",
+        "en-US": "Bow"
+      },
+      "category": "posture",
+      "frame_count": 7,
+      "total_duration": 4000
+    },
+    {
+      "id": 304,
+      "name": "304号招手问候",
+      "slug": "action-304-304",
+      "labels": {
+        "zh-CN": "304号招手问候",
+        "en-US": "Wave Greeting"
+      },
+      "category": "greeting",
+      "frame_count": 11,
+      "total_duration": 3100
+    },
+    {
+      "id": 305,
+      "name": "305号展示姿态",
+      "slug": "action-305-305",
+      "labels": {
+        "zh-CN": "305号展示姿态",
+        "en-US": "Display Pose"
+      },
+      "category": "other",
+      "frame_count": 7,
+      "total_duration": 5000
+    },
+    {
+      "id": 306,
+      "name": "306号笑场互动",
+      "slug": "action-306-306",
+      "labels": {
+        "zh-CN": "306号笑场互动",
+        "en-US": "Laugh Interaction"
+      },
+      "category": "other",
+      "frame_count": 22,
+      "total_duration": 8400
+    },
+    {
+      "id": 307,
+      "name": "307号短拍踏步",
+      "slug": "action-307-307",
+      "labels": {
+        "zh-CN": "307号短拍踏步",
+        "en-US": "Short Step March"
+      },
+      "category": "other",
+      "frame_count": 8,
+      "total_duration": 1900
+    },
+    {
+      "id": 308,
+      "name": "308号标准踏步",
+      "slug": "action-308-308",
+      "labels": {
+        "zh-CN": "308号标准踏步",
+        "en-US": "Standard March"
+      },
+      "category": "other",
+      "frame_count": 12,
+      "total_duration": 2700
+    },
+    {
+      "id": 309,
+      "name": "309号左侧滑短句",
+      "slug": "action-309-309",
+      "labels": {
+        "zh-CN": "309号左侧滑短句",
+        "en-US": "Left Slide"
+      },
+      "category": "slide",
+      "frame_count": 6,
+      "total_duration": 600
+    },
+    {
+      "id": 310,
+      "name": "310号右侧滑短句",
+      "slug": "action-310-310",
+      "labels": {
+        "zh-CN": "310号右侧滑短句",
+        "en-US": "Right Slide"
+      },
+      "category": "slide",
+      "frame_count": 6,
+      "total_duration": 600
+    },
+    {
+      "id": 311,
+      "name": "311号左右侧滑往返",
+      "slug": "action-311-311",
+      "labels": {
+        "zh-CN": "311号左右侧滑往返",
+        "en-US": "Right Slide"
+      },
+      "category": "slide",
+      "frame_count": 6,
+      "total_duration": 600
+    },
+    {
+      "id": 312,
+      "name": "312号扭腰单拍",
+      "slug": "action-312-312",
+      "labels": {
+        "zh-CN": "312号扭腰单拍",
+        "en-US": "Waist Twist"
+      },
+      "category": "twist",
+      "frame_count": 5,
+      "total_duration": 3200
+    },
+    {
+      "id": 313,
+      "name": "313号扭腰双拍",
+      "slug": "action-313-313",
+      "labels": {
+        "zh-CN": "313号扭腰双拍",
+        "en-US": "Waist Twist"
+      },
+      "category": "twist",
+      "frame_count": 10,
+      "total_duration": 6400
+    },
+    {
+      "id": 314,
+      "name": "314号左侧踢",
+      "slug": "action-314-314",
+      "labels": {
+        "zh-CN": "314号左侧踢",
+        "en-US": "Left Kick"
+      },
+      "category": "kick",
+      "frame_count": 5,
+      "total_duration": 900
+    },
+    {
+      "id": 315,
+      "name": "315号右侧踢",
+      "slug": "action-315-315",
+      "labels": {
+        "zh-CN": "315号右侧踢",
+        "en-US": "Right Kick"
+      },
+      "category": "kick",
+      "frame_count": 5,
+      "total_duration": 900
+    },
+    {
+      "id": 316,
+      "name": "316号左右侧踢组合",
+      "slug": "action-316-316",
+      "labels": {
+        "zh-CN": "316号左右侧踢组合",
+        "en-US": "Right Kick"
+      },
+      "category": "kick",
+      "frame_count": 5,
+      "total_duration": 900
+    },
+    {
+      "id": 317,
+      "name": "317号左勾拳",
+      "slug": "action-317-317",
+      "labels": {
+        "zh-CN": "317号左勾拳",
+        "en-US": "Left Hook"
+      },
+      "category": "punch",
+      "frame_count": 5,
+      "total_duration": 1100
+    },
+    {
+      "id": 318,
+      "name": "318号右勾拳",
+      "slug": "action-318-318",
+      "labels": {
+        "zh-CN": "318号右勾拳",
+        "en-US": "Right Hook"
+      },
+      "category": "punch",
+      "frame_count": 5,
+      "total_duration": 1100
+    },
+    {
+      "id": 319,
+      "name": "319号左右勾拳组合",
+      "slug": "action-319-319",
+      "labels": {
+        "zh-CN": "319号左右勾拳组合",
+        "en-US": "Right Hook"
+      },
+      "category": "punch",
+      "frame_count": 5,
+      "total_duration": 1100
+    },
+    {
+      "id": 320,
+      "name": "320号左弯勾拳",
+      "slug": "action-320-320",
+      "labels": {
+        "zh-CN": "320号左弯勾拳",
+        "en-US": "Left Curved Hook"
+      },
+      "category": "punch",
+      "frame_count": 4,
+      "total_duration": 1600
+    },
+    {
+      "id": 321,
+      "name": "321号右弯勾拳",
+      "slug": "action-321-321",
+      "labels": {
+        "zh-CN": "321号右弯勾拳",
+        "en-US": "Right Curved Hook"
+      },
+      "category": "punch",
+      "frame_count": 4,
+      "total_duration": 1600
+    },
+    {
+      "id": 322,
+      "name": "322号前进拳击",
+      "slug": "action-322-322",
+      "labels": {
+        "zh-CN": "322号前进拳击",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 6,
+      "total_duration": 1500
+    },
+    {
+      "id": 323,
+      "name": "323号下蹲拳",
+      "slug": "action-323-323",
+      "labels": {
+        "zh-CN": "323号下蹲拳",
+        "en-US": "Squat"
+      },
+      "category": "punch",
+      "frame_count": 4,
+      "total_duration": 2750
+    },
+    {
+      "id": 324,
+      "name": "324号咏春拳",
+      "slug": "action-324-324",
+      "labels": {
+        "zh-CN": "324号咏春拳",
+        "en-US": "Wing Chun"
+      },
+      "category": "punch",
+      "frame_count": 10,
+      "total_duration": 2600
+    },
+    {
+      "id": 325,
+      "name": "325号捶胸强调",
+      "slug": "action-325-325",
+      "labels": {
+        "zh-CN": "325号捶胸强调",
+        "en-US": "Chest Pound"
+      },
+      "category": "other",
+      "frame_count": 20,
+      "total_duration": 6900
+    },
+    {
+      "id": 326,
+      "name": "326号大鹏展翅",
+      "slug": "action-326-326",
+      "labels": {
+        "zh-CN": "326号大鹏展翅",
+        "en-US": "Spread Wings"
+      },
+      "category": "other",
+      "frame_count": 30,
+      "total_duration": 10700
+    },
+    {
+      "id": 327,
+      "name": "327号抱娃娃",
+      "slug": "action-327-327",
+      "labels": {
+        "zh-CN": "327号抱娃娃",
+        "en-US": "Hold Baby"
+      },
+      "category": "other",
+      "frame_count": 3,
+      "total_duration": 1600
+    },
+    {
+      "id": 328,
+      "name": "328号伸右手",
+      "slug": "action-328-328",
+      "labels": {
+        "zh-CN": "328号伸右手",
+        "en-US": "Reach Right Hand"
+      },
+      "category": "other",
+      "frame_count": 2,
+      "total_duration": 1100
+    },
+    {
+      "id": 329,
+      "name": "329号下蹲回正",
+      "slug": "action-329-329",
+      "labels": {
+        "zh-CN": "329号下蹲回正",
+        "en-US": "Squat"
+      },
+      "category": "squat",
+      "frame_count": 1,
+      "total_duration": 1200
+    },
+    {
+      "id": 330,
+      "name": "330号下蹲前压",
+      "slug": "action-330-330",
+      "labels": {
+        "zh-CN": "330号下蹲前压",
+        "en-US": "Squat"
+      },
+      "category": "squat",
+      "frame_count": 6,
+      "total_duration": 2000
+    },
+    {
+      "id": 331,
+      "name": "331号俯卧撑短句",
+      "slug": "action-331-331",
+      "labels": {
+        "zh-CN": "331号俯卧撑短句",
+        "en-US": "Push-up"
+      },
+      "category": "floor",
+      "frame_count": 20,
+      "total_duration": 9200
+    },
+    {
+      "id": 332,
+      "name": "332号仰卧起坐短句",
+      "slug": "action-332-332",
+      "labels": {
+        "zh-CN": "332号仰卧起坐短句",
+        "en-US": "Sit-up"
+      },
+      "category": "floor",
+      "frame_count": 19,
+      "total_duration": 11300
+    },
+    {
+      "id": 333,
+      "name": "333号街舞片段",
+      "slug": "action-333-333",
+      "labels": {
+        "zh-CN": "333号街舞片段",
+        "en-US": "Street Dance"
+      },
+      "category": "dance",
+      "frame_count": 136,
+      "total_duration": 50400
+    },
+    {
+      "id": 334,
+      "name": "334号江南节奏",
+      "slug": "action-334-334",
+      "labels": {
+        "zh-CN": "334号江南节奏",
+        "en-US": "334号江南节奏"
+      },
+      "category": "dance",
+      "frame_count": 227,
+      "total_duration": 67140
+    },
+    {
+      "id": 335,
+      "name": "335号小苹果节奏",
+      "slug": "action-335-335",
+      "labels": {
+        "zh-CN": "335号小苹果节奏",
+        "en-US": "335号小苹果节奏"
+      },
+      "category": "dance",
+      "frame_count": 182,
+      "total_duration": 81100
+    },
+    {
+      "id": 336,
+      "name": "336号LaSong节奏",
+      "slug": "action-336-336-lasong",
+      "labels": {
+        "zh-CN": "336号LaSong节奏",
+        "en-US": "336号LaSong节奏"
+      },
+      "category": "other",
+      "frame_count": 138,
+      "total_duration": 55500
+    },
+    {
+      "id": 337,
+      "name": "337号倍儿爽节奏",
+      "slug": "action-337-337",
+      "labels": {
+        "zh-CN": "337号倍儿爽节奏",
+        "en-US": "337号倍儿爽节奏"
+      },
+      "category": "dance",
+      "frame_count": 206,
+      "total_duration": 63190
+    },
+    {
+      "id": 338,
+      "name": "338号Fantastic节奏",
+      "slug": "action-338-338-fantastic",
+      "labels": {
+        "zh-CN": "338号Fantastic节奏",
+        "en-US": "338号Fantastic节奏"
+      },
+      "category": "dance",
+      "frame_count": 178,
+      "total_duration": 64800
+    },
+    {
+      "id": 339,
+      "name": "339号超级冠军节奏",
+      "slug": "action-339-339",
+      "labels": {
+        "zh-CN": "339号超级冠军节奏",
+        "en-US": "339号超级冠军节奏"
+      },
+      "category": "dance",
+      "frame_count": 193,
+      "total_duration": 83250
+    },
+    {
+      "id": 340,
+      "name": "340号青春修炼手册节奏",
+      "slug": "action-340-340",
+      "labels": {
+        "zh-CN": "340号青春修炼手册节奏",
+        "en-US": "340号青春修炼手册节奏"
+      },
+      "category": "dance",
+      "frame_count": 166,
+      "total_duration": 82030
+    },
+    {
+      "id": 341,
+      "name": "341号爱出发节奏",
+      "slug": "action-341-341",
+      "labels": {
+        "zh-CN": "341号爱出发节奏",
+        "en-US": "341号爱出发节奏"
+      },
+      "category": "dance",
+      "frame_count": 237,
+      "total_duration": 82800
+    },
+    {
+      "id": 342,
+      "name": "342号前行两步",
+      "slug": "action-342-342",
+      "labels": {
+        "zh-CN": "342号前行两步",
+        "en-US": "Forward Two Steps"
+      },
+      "category": "other",
+      "frame_count": 15,
+      "total_duration": 4700
+    },
+    {
+      "id": 343,
+      "name": "343号后退两步",
+      "slug": "action-343-343",
+      "labels": {
+        "zh-CN": "343号后退两步",
+        "en-US": "Backward"
+      },
+      "category": "locomotion",
+      "frame_count": 15,
+      "total_duration": 5900
+    },
+    {
+      "id": 344,
+      "name": "344号左转七步",
+      "slug": "action-344-344",
+      "labels": {
+        "zh-CN": "344号左转七步",
+        "en-US": "Left Turn Seven Steps"
+      },
+      "category": "locomotion",
+      "frame_count": 56,
+      "total_duration": 8400
+    },
+    {
+      "id": 345,
+      "name": "345号右转七步",
+      "slug": "action-345-345",
+      "labels": {
+        "zh-CN": "345号右转七步",
+        "en-US": "Right Turn Seven Steps"
+      },
+      "category": "locomotion",
+      "frame_count": 42,
+      "total_duration": 6300
+    },
+    {
+      "id": 346,
+      "name": "346号左转九十",
+      "slug": "action-346-346",
+      "labels": {
+        "zh-CN": "346号左转九十",
+        "en-US": "Left Turn Ninety"
+      },
+      "category": "locomotion",
+      "frame_count": 24,
+      "total_duration": 3000
+    },
+    {
+      "id": 347,
+      "name": "347号右转九十",
+      "slug": "action-347-347",
+      "labels": {
+        "zh-CN": "347号右转九十",
+        "en-US": "Right Turn Ninety"
+      },
+      "category": "locomotion",
+      "frame_count": 24,
+      "total_duration": 3000
+    },
+    {
+      "id": 348,
+      "name": "348号头顶抓取",
+      "slug": "action-348-348",
+      "labels": {
+        "zh-CN": "348号头顶抓取",
+        "en-US": "Overhead Grab"
+      },
+      "category": "manipulation",
+      "frame_count": 7,
+      "total_duration": 7300
+    },
+    {
+      "id": 349,
+      "name": "349号头顶放下",
+      "slug": "action-349-349",
+      "labels": {
+        "zh-CN": "349号头顶放下",
+        "en-US": "Overhead Drop"
+      },
+      "category": "manipulation",
+      "frame_count": 7,
+      "total_duration": 5900
+    },
+    {
+      "id": 350,
+      "name": "350号头顶携带前进一步",
+      "slug": "action-350-350",
+      "labels": {
+        "zh-CN": "350号头顶携带前进一步",
+        "en-US": "Forward"
+      },
+      "category": "locomotion",
+      "frame_count": 1,
+      "total_duration": 300
+    },
+    {
+      "id": 351,
+      "name": "351号手写左侧预摆",
+      "slug": "action-351-351",
+      "labels": {
+        "zh-CN": "351号手写左侧预摆",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 4,
+      "total_duration": 560
+    },
+    {
+      "id": 352,
+      "name": "352号手写右侧预摆",
+      "slug": "action-352-352",
+      "labels": {
+        "zh-CN": "352号手写右侧预摆",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 4,
+      "total_duration": 560
+    },
+    {
+      "id": 353,
+      "name": "353号手写左右对摆",
+      "slug": "action-353-353",
+      "labels": {
+        "zh-CN": "353号手写左右对摆",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 5,
+      "total_duration": 610
+    },
+    {
+      "id": 354,
+      "name": "354号手写左入右收",
+      "slug": "action-354-354",
+      "labels": {
+        "zh-CN": "354号手写左入右收",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 5,
+      "total_duration": 600
+    },
+    {
+      "id": 355,
+      "name": "355号手写右入左收",
+      "slug": "action-355-355",
+      "labels": {
+        "zh-CN": "355号手写右入左收",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 5,
+      "total_duration": 600
+    },
+    {
+      "id": 356,
+      "name": "356号手写短拍踏点",
+      "slug": "action-356-356",
+      "labels": {
+        "zh-CN": "356号手写短拍踏点",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 5,
+      "total_duration": 580
+    },
+    {
+      "id": 357,
+      "name": "357号手写双拍踏点",
+      "slug": "action-357-357",
+      "labels": {
+        "zh-CN": "357号手写双拍踏点",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 7,
+      "total_duration": 750
+    },
+    {
+      "id": 358,
+      "name": "358号手写左滑锁拍",
+      "slug": "action-358-358",
+      "labels": {
+        "zh-CN": "358号手写左滑锁拍",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 5,
+      "total_duration": 600
+    },
+    {
+      "id": 359,
+      "name": "359号手写右滑锁拍",
+      "slug": "action-359-359",
+      "labels": {
+        "zh-CN": "359号手写右滑锁拍",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 5,
+      "total_duration": 600
+    },
+    {
+      "id": 360,
+      "name": "360号手写左右滑步锁点",
+      "slug": "action-360-360",
+      "labels": {
+        "zh-CN": "360号手写左右滑步锁点",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 7,
+      "total_duration": 760
+    },
+    {
+      "id": 361,
+      "name": "361号手写左扭腰入拍",
+      "slug": "action-361-361",
+      "labels": {
+        "zh-CN": "361号手写左扭腰入拍",
+        "en-US": "Waist Twist"
+      },
+      "category": "twist",
+      "frame_count": 5,
+      "total_duration": 620
+    },
+    {
+      "id": 362,
+      "name": "362号手写右扭腰入拍",
+      "slug": "action-362-362",
+      "labels": {
+        "zh-CN": "362号手写右扭腰入拍",
+        "en-US": "Waist Twist"
+      },
+      "category": "twist",
+      "frame_count": 5,
+      "total_duration": 620
+    },
+    {
+      "id": 363,
+      "name": "363号手写左右扭腰往返",
+      "slug": "action-363-363",
+      "labels": {
+        "zh-CN": "363号手写左右扭腰往返",
+        "en-US": "Waist Twist"
+      },
+      "category": "twist",
+      "frame_count": 7,
+      "total_duration": 770
+    },
+    {
+      "id": 364,
+      "name": "364号手写左扭腰双击",
+      "slug": "action-364-364",
+      "labels": {
+        "zh-CN": "364号手写左扭腰双击",
+        "en-US": "Waist Twist"
+      },
+      "category": "twist",
+      "frame_count": 6,
+      "total_duration": 680
+    },
+    {
+      "id": 365,
+      "name": "365号手写右扭腰双击",
+      "slug": "action-365-365",
+      "labels": {
+        "zh-CN": "365号手写右扭腰双击",
+        "en-US": "Waist Twist"
+      },
+      "category": "twist",
+      "frame_count": 6,
+      "total_duration": 680
+    },
+    {
+      "id": 366,
+      "name": "366号手写左拳预压",
+      "slug": "action-366-366",
+      "labels": {
+        "zh-CN": "366号手写左拳预压",
+        "en-US": "Custom"
+      },
+      "category": "punch",
+      "frame_count": 5,
+      "total_duration": 560
+    },
+    {
+      "id": 367,
+      "name": "367号手写右拳预压",
+      "slug": "action-367-367",
+      "labels": {
+        "zh-CN": "367号手写右拳预压",
+        "en-US": "Custom"
+      },
+      "category": "punch",
+      "frame_count": 5,
+      "total_duration": 560
+    },
+    {
+      "id": 368,
+      "name": "368号手写左拳双击",
+      "slug": "action-368-368",
+      "labels": {
+        "zh-CN": "368号手写左拳双击",
+        "en-US": "Custom"
+      },
+      "category": "punch",
+      "frame_count": 7,
+      "total_duration": 720
+    },
+    {
+      "id": 369,
+      "name": "369号手写右拳双击",
+      "slug": "action-369-369",
+      "labels": {
+        "zh-CN": "369号手写右拳双击",
+        "en-US": "Custom"
+      },
+      "category": "punch",
+      "frame_count": 7,
+      "total_duration": 720
+    },
+    {
+      "id": 370,
+      "name": "370号手写左右交替拳",
+      "slug": "action-370-370",
+      "labels": {
+        "zh-CN": "370号手写左右交替拳",
+        "en-US": "Custom"
+      },
+      "category": "punch",
+      "frame_count": 7,
+      "total_duration": 700
+    },
+    {
+      "id": 371,
+      "name": "371号手写左勾拳锁点",
+      "slug": "action-371-371",
+      "labels": {
+        "zh-CN": "371号手写左勾拳锁点",
+        "en-US": "Left Hook"
+      },
+      "category": "punch",
+      "frame_count": 5,
+      "total_duration": 590
+    },
+    {
+      "id": 372,
+      "name": "372号手写右勾拳锁点",
+      "slug": "action-372-372",
+      "labels": {
+        "zh-CN": "372号手写右勾拳锁点",
+        "en-US": "Right Hook"
+      },
+      "category": "punch",
+      "frame_count": 5,
+      "total_duration": 590
+    },
+    {
+      "id": 373,
+      "name": "373号手写左右勾拳往返",
+      "slug": "action-373-373",
+      "labels": {
+        "zh-CN": "373号手写左右勾拳往返",
+        "en-US": "Right Hook"
+      },
+      "category": "punch",
+      "frame_count": 7,
+      "total_duration": 770
+    },
+    {
+      "id": 374,
+      "name": "374号手写左拳回拉",
+      "slug": "action-374-374",
+      "labels": {
+        "zh-CN": "374号手写左拳回拉",
+        "en-US": "Custom"
+      },
+      "category": "punch",
+      "frame_count": 6,
+      "total_duration": 650
+    },
+    {
+      "id": 375,
+      "name": "375号手写右拳回拉",
+      "slug": "action-375-375",
+      "labels": {
+        "zh-CN": "375号手写右拳回拉",
+        "en-US": "Custom"
+      },
+      "category": "punch",
+      "frame_count": 6,
+      "total_duration": 650
+    },
+    {
+      "id": 376,
+      "name": "376号手写左踢预备",
+      "slug": "action-376-376",
+      "labels": {
+        "zh-CN": "376号手写左踢预备",
+        "en-US": "Custom"
+      },
+      "category": "kick",
+      "frame_count": 5,
+      "total_duration": 620
+    },
+    {
+      "id": 377,
+      "name": "377号手写右踢预备",
+      "slug": "action-377-377",
+      "labels": {
+        "zh-CN": "377号手写右踢预备",
+        "en-US": "Custom"
+      },
+      "category": "kick",
+      "frame_count": 5,
+      "total_duration": 620
+    },
+    {
+      "id": 378,
+      "name": "378号手写左踢停顿",
+      "slug": "action-378-378",
+      "labels": {
+        "zh-CN": "378号手写左踢停顿",
+        "en-US": "Custom"
+      },
+      "category": "kick",
+      "frame_count": 5,
+      "total_duration": 680
+    },
+    {
+      "id": 379,
+      "name": "379号手写右踢停顿",
+      "slug": "action-379-379",
+      "labels": {
+        "zh-CN": "379号手写右踢停顿",
+        "en-US": "Custom"
+      },
+      "category": "kick",
+      "frame_count": 5,
+      "total_duration": 680
+    },
+    {
+      "id": 380,
+      "name": "380号手写左右点踢",
+      "slug": "action-380-380",
+      "labels": {
+        "zh-CN": "380号手写左右点踢",
+        "en-US": "Custom"
+      },
+      "category": "kick",
+      "frame_count": 7,
+      "total_duration": 770
+    },
+    {
+      "id": 381,
+      "name": "381号手写下蹲预备",
+      "slug": "action-381-381",
+      "labels": {
+        "zh-CN": "381号手写下蹲预备",
+        "en-US": "Squat"
+      },
+      "category": "squat",
+      "frame_count": 5,
+      "total_duration": 740
+    },
+    {
+      "id": 382,
+      "name": "382号手写下蹲回弹",
+      "slug": "action-382-382",
+      "labels": {
+        "zh-CN": "382号手写下蹲回弹",
+        "en-US": "Squat"
+      },
+      "category": "squat",
+      "frame_count": 6,
+      "total_duration": 800
+    },
+    {
+      "id": 383,
+      "name": "383号手写下蹲停拍",
+      "slug": "action-383-383",
+      "labels": {
+        "zh-CN": "383号手写下蹲停拍",
+        "en-US": "Squat"
+      },
+      "category": "squat",
+      "frame_count": 5,
+      "total_duration": 800
+    },
+    {
+      "id": 384,
+      "name": "384号手写浅礼起身",
+      "slug": "action-384-384",
+      "labels": {
+        "zh-CN": "384号手写浅礼起身",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 5,
+      "total_duration": 740
+    },
+    {
+      "id": 385,
+      "name": "385号手写深礼收束",
+      "slug": "action-385-385",
+      "labels": {
+        "zh-CN": "385号手写深礼收束",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 7,
+      "total_duration": 1060
+    },
+    {
+      "id": 386,
+      "name": "386号手写礼后回正",
+      "slug": "action-386-386",
+      "labels": {
+        "zh-CN": "386号手写礼后回正",
+        "en-US": "Custom"
+      },
+      "category": "posture",
+      "frame_count": 3,
+      "total_duration": 480
+    },
+    {
+      "id": 387,
+      "name": "387号手写左低位摇摆",
+      "slug": "action-387-387",
+      "labels": {
+        "zh-CN": "387号手写左低位摇摆",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 5,
+      "total_duration": 700
+    },
+    {
+      "id": 388,
+      "name": "388号手写右低位摇摆",
+      "slug": "action-388-388",
+      "labels": {
+        "zh-CN": "388号手写右低位摇摆",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 5,
+      "total_duration": 700
+    },
+    {
+      "id": 389,
+      "name": "389号手写低位提振",
+      "slug": "action-389-389",
+      "labels": {
+        "zh-CN": "389号手写低位提振",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 6,
+      "total_duration": 840
+    },
+    {
+      "id": 390,
+      "name": "390号手写低位回正",
+      "slug": "action-390-390",
+      "labels": {
+        "zh-CN": "390号手写低位回正",
+        "en-US": "Custom"
+      },
+      "category": "posture",
+      "frame_count": 3,
+      "total_duration": 500
+    },
+    {
+      "id": 391,
+      "name": "391号手写开场点头",
+      "slug": "action-391-391",
+      "labels": {
+        "zh-CN": "391号手写开场点头",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 5,
+      "total_duration": 640
+    },
+    {
+      "id": 392,
+      "name": "392号手写展肩亮相",
+      "slug": "action-392-392",
+      "labels": {
+        "zh-CN": "392号手写展肩亮相",
+        "en-US": "Custom"
+      },
+      "category": "other",
+      "frame_count": 5,
+      "total_duration": 620
+    },
+    {
+      "id": 393,
+      "name": "393号手写左引导入拳",
+      "slug": "action-393-393",
+      "labels": {
+        "zh-CN": "393号手写左引导入拳",
+        "en-US": "Custom"
+      },
+      "category": "punch",
+      "frame_count": 5,
+      "total_duration": 620
+    },
+    {
+      "id": 394,
+      "name": "394号手写右引导入拳",
+      "slug": "action-394-394",
+      "labels": {
+        "zh-CN": "394号手写右引导入拳",
+        "en-US": "Custom"
+      },
+      "category": "punch",
+      "frame_count": 5,
+      "total_duration": 620
+    },
+    {
+      "id": 395,
+      "name": "395号手写左引导入踢",
+      "slug": "action-395-395",
+      "labels": {
+        "zh-CN": "395号手写左引导入踢",
+        "en-US": "Custom"
+      },
+      "category": "kick",
+      "frame_count": 5,
+      "total_duration": 620
+    },
+    {
+      "id": 396,
+      "name": "396号手写右引导入踢",
+      "slug": "action-396-396",
+      "labels": {
+        "zh-CN": "396号手写右引导入踢",
+        "en-US": "Custom"
+      },
+      "category": "kick",
+      "frame_count": 5,
+      "total_duration": 620
+    },
+    {
+      "id": 397,
+      "name": "397号手写科目三左引导",
+      "slug": "action-397-397",
+      "labels": {
+        "zh-CN": "397号手写科目三左引导",
+        "en-US": "Subject Three Dance"
+      },
+      "category": "dance",
+      "frame_count": 6,
+      "total_duration": 660
+    },
+    {
+      "id": 398,
+      "name": "398号手写科目三右引导",
+      "slug": "action-398-398",
+      "labels": {
+        "zh-CN": "398号手写科目三右引导",
+        "en-US": "Subject Three Dance"
+      },
+      "category": "dance",
+      "frame_count": 6,
+      "total_duration": 660
+    },
+    {
+      "id": 399,
+      "name": "399号手写科目三连摆",
+      "slug": "action-399-399",
+      "labels": {
+        "zh-CN": "399号手写科目三连摆",
+        "en-US": "Subject Three Dance"
+      },
+      "category": "dance",
+      "frame_count": 7,
+      "total_duration": 730
+    },
+    {
+      "id": 400,
+      "name": "400号手写科目三收束拍",
+      "slug": "action-400-400",
+      "labels": {
+        "zh-CN": "400号手写科目三收束拍",
+        "en-US": "Subject Three Dance"
+      },
+      "category": "dance",
+      "frame_count": 7,
+      "total_duration": 750
+    },
+    {
+      "id": 166001,
+      "name": "166号工业校歌PartB",
+      "slug": "action-166-166-partb",
+      "labels": {
+        "zh-CN": "166号工业校歌PartB",
+        "en-US": "Industrial School Song"
+      },
+      "category": "choreography",
+      "frame_count": 292,
+      "total_duration": 114960
+    }
+  ]
+}

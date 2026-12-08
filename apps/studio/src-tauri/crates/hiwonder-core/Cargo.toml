@@ -1,0 +1,18 @@
+[package]
+name = "hiwonder-core"
+version = "0.2.0"
+edition = "2021"
+description = "Core robotics protocol, ESP32 MicroPython REPL, ACT-40/EYPT codec, experimental HID servo protocol, and UDP fleet scheduler"
+
+[[bin]]
+name = "hiwonder-cli"
+path = "src/bin/hiwonder-cli.rs"
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serialport = "4"
+thiserror = "2"
+

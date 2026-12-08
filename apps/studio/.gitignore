@@ -1,0 +1,11 @@
+src-tauri/target/
+*.log
+.DS_Store
+Thumbs.db
+*.7z
+*.zip
+src-tauri/binaries/
+reference_robot/
+
+
+
