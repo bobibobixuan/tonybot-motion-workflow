@@ -1,3 +1,15 @@
+# Tonybot Unified Monorepo — Agent Guide
+
+本仓库是 Tonybot 统一单仓（`admin/tonybot`），包含四大子系统：
+1. **`packages/tonybot-sim/`**：240 Hz Rapier3D 物理引擎（含非相邻肢体自碰撞阻挡 + 3D OBB SAT 穿模检测）与浏览器工作台；
+2. **`apps/studio/`**：Hiwonder Studio 真机上位机（Tauri 2 + React 19 + Rust `hiwonder-core` + `hiwonder-cli` + `scripts/preflight.py`）；
+3. **`apps/group-control/`**：多机群控 PC 端（Tauri + React）；
+4. **`.agents/skills/tonybot-action-dev/`** & **`custom-actions/`** & **`tools/python/`**：原创动作从零研发、零穿模/Sim-to-Real 压测与 ACT-40/EYPT 工具链。
+
+> 严格禁止向本仓库提交 `node_modules/`、`dist/`、`release/`、`target/`、`*.exe`、`*.apk`、`*.zip` 或临时日志。
+
+---
+
 # AGENTS.md — 项目规则
 
 本文件是 Tonybot Action Simulator 仓库的长期协作规则。

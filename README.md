@@ -1,89 +1,40 @@
-# Tonybot Action Simulator
+# Tonybot Unified Monorepo (`admin/tonybot`)
 
-> **Tonybot 动作模拟器** — 解析、预览、检索官方动作组的 3D FK 骨骼姿态预览器。
-
-## 项目定位
-
-Tonybot Action Simulator 以 **动作模拟器** 为核心，围绕 Tonybot 官方 `.rob` 动作文件，
-提供 3D 骨骼预览、动作组 JSON 数据库和 Python 解析工具储备。
-
-**不是** AI 编舞工作台，**不是** 安全仿真器。
-
-## 快速开始
-
-### 打开模拟器
-
-推荐运行本地启动脚本后打开模拟器：
-
-```powershell
-pwsh -NoLogo -NoProfile -File .\simulator\start-simulator.ps1
-```
-
-默认地址：
-
-- `http://127.0.0.1:8123/simulator/`
-
-- 拖拽 `.rob` 文件到视口即可加载播放
-- 16 舵机滑块实时驱动骨骼姿态
-- 左侧映射面板可交叉核对 `ID / 站立值 / 镜像 / 方向`
-- 7 组预设姿态一键切换
-- 支持 ACT-40 明文和 EYPT 加密文件
-
-### 生成动作数据库
-
-```powershell
-cd tools/python
-uv run python rob_library.py export-official-actions
-```
-
-产物：`data/official-actions/index.json` + `actions/*.json`
+Hiwonder Tonybot（16-DOF 人形机器人）统一研发仓库，整合**240 Hz 物理仿真工作台**、**真机桌面控制端 & Rust 协议核心**、**多机群控客户端**、**ACT-40 / EYPT 动作编解码工具链**与**原创动作 Sim-to-Real 研发技能**。
 
 ## 目录结构
 
-```
-simulator/              # 3D 动作模拟器（主入口）
-  index.html
-  i18n/zh-CN.json / en-US.json
-data/
-  official-actions/     # 官方动作组 JSON 数据库
-    index.json
-    categories.json
-    schema.md
-    actions/*.json
-  raw-actions/          # 原始 .rob 文件（可选）
-tools/
-  python/               # Python 解析工具
-    rob_reverse.py      # ACT-40 解析
-    rob_crypto.py       # EYPT/TEA-32 加解密
-    rob_library.py      # 批量分析 + export-official-actions
-    rob_safety.py       # 安全审计
-    rob_compose.py      # 动作拼接
-    dance_workflow.py   # JSON→.rob 编译
-    tonybot_physics.py  # FK 正向运动学
-knowledge/
-  docs/                 # 专题文档（01–13）
-  wondercode/           # WonderCode 知识库
-legacy/
-  choreography/         # 旧编舞 JSON / 动作模块
-  motion-studio/        # Motion Studio 架构规划存档
-changelog/              # 版本更新日志
-python-toolkit/         # 原工具链（保留，兼容旧引用）
-wondercode-toolkit/     # 原 WonderCode 工具（保留）
+| 路径 | 职责 | 原始来源 |
+|---|---|---|
+| `packages/tonybot-sim/` | 240 Hz Rapier3D 物理仿真核心库 + Three.js 空间化深色 iOS 工作台（1.5 kg 实机配重、非相邻肢体自碰撞阻挡 + 3D OBB SAT 穿模红框告警、实时物理 HUD / 2D 动态重心雷达） | `admin/bot` |
+| `apps/studio/` | Hiwonder Studio v0.2.0 真机桌面上位机（Tauri 2 + React 19 + Rust `hiwonder-core` 55B UART 实时串流 / MM32 USB-HID Flash 烧录 / 手掰示教 / `hiwonder-cli` / `scripts/preflight.py`） | `admin/hiwonder-studio@4e781d7` |
+| `apps/group-control/` | Tonybot 多机群控 PC 端（Tauri + React + 编舞排练台 + 设计系统） | `admin/group-control-pc@748a270` |
+| `.agents/skills/tonybot-action-dev/` | 全新原创动作研发技能：`pose-kit.mjs`（86 动作实机铝架包络 + 单脚配平）+ `sim-action.mjs`（零穿模硬门禁 + 6 工况 Sim-to-Real 域随机化压测 + ACT-40 编译） | `admin/bot` |
+| `custom-actions/` | 经 240 Hz Rapier3D 与零穿模验证的原创 `.rob` 动作库（前滚翻、机械街舞、地板陀螺街舞、5 个高难度单脚平衡 Sim-to-Real 基准） | `admin/bot` |
+| `tools/python/` & `python-toolkit/` | ACT-40 `.rob` / TEA-32 EYPT 逆向解析、生成与 `rob_safety.py` 硬件包络审计 | `admin/bot` |
+| `data/` & `knowledge/` | 200 个官方动作 JSON 数据库、舵机映射与动作库目录文档 | `admin/bot` |
+| `simulator/` & `legacy/` | 旧版纯 FK 预览页面（v0.7.14）与历史兼容代码 | `admin/bot` |
+
+## 快速开始
+
+### 1. 物理仿真工作台 (`packages/tonybot-sim`)
+```bash
+cd packages/tonybot-sim
+pnpm install
+pnpm test        # 45 项物理与配置回归测试
+pnpm dev         # 启动浏览器工作台
 ```
 
-## 版本
+### 2. 原创动作验证与编译 (`tonybot-action-dev`)
+```bash
+# 在仓库根目录执行（含 0 穿模门禁 + 86 动作实机铝架限位 + 6 工况 Sim-to-Real 压测）
+node .agents/skills/tonybot-action-dev/scripts/sim-action.mjs custom-actions/原创-机械街舞.rob --strict-hardware --sim2real
+```
 
-- 当前版本：`0.7.7`
-- 仓库状态：`Public / Active`
-- 默认分支：`main`
+### 3. 真机上位机与 Rust 协议核心 (`apps/studio`)
+```bash
+cd apps/studio/src-tauri
+cargo test       # 运行 hiwonder-core 协议与编解码单测
+```
 
-## 文档阅读顺序
-
-1. `knowledge/docs/README.md`
-2. `simulator/README.md`
-3. `data/official-actions/schema.md`
-4. `knowledge/docs/13-3D动作预览器规范.md`
-
-## 许可证
-
-见 [LICENSE](LICENSE)
+> **安全边界**：Rapier3D 物理仿真与 Sim-to-Real 压测通过代表在标定刚体动力学模型下具备稳定裕度，**不等同于真机硬件免护持认证**。原创或高难度动作首次上真机必须做好人工轻扶与低速测试。
