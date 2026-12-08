@@ -99,7 +99,7 @@ node .agents/skills/tonybot-action-dev/scripts/sim-action.mjs path/to/floor_acti
 2. 运行结构与通道安全检查：
    ```powershell
    cd tools/python
-   uv run python rob_safety.py "<output.rob绝对路径>"
+   python rob_safety.py "<output.rob路径>" --actions-dir "../../python-toolkit/动作"
    ```
    - **解读口径**：对于完全原创动作，**硬性底线**是通道范围 `[0, 1000]`、帧数 `≤ 510`、机械限位、舵机速度包络与 **240 Hz Rapier3D 全程不倒**；`rob_safety.py` 中基于旧 14 个官方语义锚点的 `semantic` 类提示仅作参考，若触发须在报告中说明原因并确认无真实结构/物理风险。
 

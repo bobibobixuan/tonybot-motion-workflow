@@ -1011,13 +1011,17 @@ export function mountWorkbench(root: HTMLElement): void {
   async function handleRobFile(file: File): Promise<void> {
     try {
       const rob = parseRobBuffer(await file.arrayBuffer());
+      const isFloorRob = /俯卧|仰卧|滚翻|翻滚|倒地|起身|pushup|situp|roll|flip|floor/i.test(file.name);
+      if (!userOverrodeCutMotors) {
+        setCutMotors(!isFloorRob);
+      }
       const frames: ActionFrame[] = rob.frames.map((frame) => ({
         duration: frame.durationMs ?? frame.duration,
         durationMs: frame.durationMs,
         pose: frame.pose,
       }));
-      loadFrames(frames, file.name.replace(/\.rob$/i, ''));
-      fileInfo.textContent = `${file.name} · ${rob.frameCount} 帧`;
+      loadFrames(frames, file.name.replace(/\.rob$/i, ''), { resetWorld: true });
+      fileInfo.textContent = `${file.name} · ${rob.frameCount} 帧${isFloorRob ? '（已自动关闭倒地断电）' : ''}`;
     } catch (error) {
       fileInfo.textContent = `解析失败: ${error instanceof Error ? error.message : String(error)}`;
     }
