@@ -1011,7 +1011,7 @@ export function mountWorkbench(root: HTMLElement): void {
   async function handleRobFile(file: File): Promise<void> {
     try {
       const rob = parseRobBuffer(await file.arrayBuffer());
-      const isFloorRob = /俯卧|仰卧|滚翻|翻滚|倒地|起身|pushup|situp|roll|flip|floor/i.test(file.name);
+      const isFloorRob = /俯卧|仰卧|滚翻|翻滚|倒地|起身|陀螺|地板|背转|风车|pushup|situp|roll|flip|spin|breakdance|floor/i.test(file.name);
       if (!userOverrodeCutMotors) {
         setCutMotors(!isFloorRob);
       }
