@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+# Node
+node_modules/
+dist/
+build/
+# Java/Gradle
+target/
+.gradle/
+bin/
+obj/
+# IDE
+.idea/
+*.iml
+.vscode/
+# 嵌入式构建
+.esphome/
+.pio/
+.pioenvs/
+.piolibdeps/
+# 系统
+.DS_Store
+Thumbs.db
+desktop.ini
+# 大文件/构建产物
+*.7z
+*.zip
+*.tar.gz
+*.bin
+*.img
+*.iso
