@@ -86,6 +86,32 @@ describe('servo layout and pose contract', () => {
     expect(lAnkleRoll?.bodyB).toBe('l_foot');
   });
 
+  it('mirrors all 8 left/right joint pairs symmetrically on symmetric poses (elbow sign regression)', () => {
+    // 捶胸 is a symmetric pose across all 8 left/right joint pairs.
+    const symmetricPose = [537, 500, 303, 500, 537, 875, 741, 218, 462, 500, 696, 500, 462, 125, 258, 781];
+    const angles = poseToJointAngles(symmetricPose);
+    const pairs: [keyof typeof VISUAL_SIGN_BY_JOINT, keyof typeof VISUAL_SIGN_BY_JOINT][] = [
+      ['r_ankle_roll', 'l_ankle_roll'],
+      ['r_ankle', 'l_ankle'],
+      ['r_knee', 'l_knee'],
+      ['r_hip_pitch', 'l_hip_pitch'],
+      ['r_hip_roll', 'l_hip_roll'],
+      ['l_elbow', 'r_elbow'],
+      ['l_shoulder_roll', 'r_shoulder_roll'],
+      ['l_shoulder_pitch', 'r_shoulder_pitch'],
+    ];
+    for (const [a, b] of pairs) {
+      const mA = angles[a] * VISUAL_SIGN_BY_JOINT[a];
+      const mB = angles[b] * VISUAL_SIGN_BY_JOINT[b];
+      if (AXIS_BY_JOINT[a] === 'x') {
+        expect(Math.sign(mA), `${a} vs ${b} X mirror`).toBe(Math.sign(mB));
+      } else {
+        expect(Math.sign(mA), `${a} vs ${b} Z mirror`).toBe(-Math.sign(mB));
+      }
+      expect(Math.abs(Math.abs(mA) - Math.abs(mB)), `${a} vs ${b} magnitude`).toBeLessThan(0.02);
+    }
+  });
+
   it('keeps both feet flat (< 3 deg) on straight-leg calibration pose 104 (ankle sign regression)', () => {
     // Official action 104 (校准): straight-leg standing pose where hip_pitch + knee + ankle must cancel out.
     const calPose = [500, 500, 303, 500, 500, 575, 800, 724, 500, 500, 697, 500, 500, 425, 200, 275];
