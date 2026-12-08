@@ -2,8 +2,8 @@
 
 - 响应用户需求：「推送这个仓库到avorenq code 带编译依赖，我要给我的笔记本装」。
 - 在 Avorenq Code（Gitea）创建远端仓库 `admin/hiwonder-studio`：
-  - 访问入口：`https://code.avorenq.com/admin/hiwonder-studio`（局域网：`http://192.168.3.133:30000/admin/hiwonder-studio`）。
-  - Git 远端地址：`http://192.168.3.133:30000/admin/hiwonder-studio.git`（配置为 `origin`）。
+  - 访问入口：`https://code.avorenq.com/admin/hiwonder-studio`。
+  - Git 远端地址：`https://code.avorenq.com/admin/hiwonder-studio.git`（配置为 `origin`）。
 - 纳管编译依赖与 Windows 产物：
   - 调整 `.gitignore`，解除了对 `dist/` 与 `node_modules/` 的忽略，保持 `src-tauri/target/` 忽略（避免 1.5GB 中间临时文件污染）。
   - 在 `release/` 目录归档已交叉编译通过的 Windows 产物：
