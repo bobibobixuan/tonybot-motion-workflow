@@ -272,9 +272,11 @@ export class TonybotPhysicsEngine {
     }
 
     this.setTargetPose(this.targetPose);
+    // Bodies always spawn at STAND_POSE (zero joint angles); start ramping from
+    // 0 so initializing mid-action does not snap joints instantaneously.
     for (const joint of this.joints) {
-      joint.appliedTargetRad = joint.targetRad;
-      joint.motorTargetRad = joint.targetRad;
+      joint.appliedTargetRad = 0;
+      joint.motorTargetRad = 0;
     }
     this.refreshTelemetry();
   }
@@ -414,6 +416,21 @@ export class TonybotPhysicsEngine {
       if (this.cutMotorsOnFall && this.fallen && !this.motorsDisabled) {
         this.motorsDisabled = true;
         for (const joint of this.joints) joint.unit.setMotorMaxForce(0);
+      } else if (!this.cutMotorsOnFall && this.motorsDisabled) {
+        this.motorsDisabled = false;
+        // Re-sync ramp origin to actual physical joint angles so re-powering
+        // after a fall ramps smoothly instead of exploding.
+        for (const record of this.joints) {
+          const a = this.records.get(record.def.bodyA);
+          const b = this.records.get(record.def.bodyB);
+          const currentRad = a && b
+            ? relativeJointAngle(quat.fromBody(a.body), quat.fromBody(b.body), AXIS_VECTOR[record.def.axis])
+            : record.appliedTargetRad;
+          record.appliedTargetRad = currentRad;
+          record.motorTargetRad = currentRad;
+          const override = this.pdOverrides[record.def.joint] ?? {};
+          record.unit.setMotorMaxForce(override.maxForce ?? record.def.pd.maxForce);
+        }
       }
     }
     if (patch.substepsPerFrame !== undefined) {

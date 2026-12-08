@@ -252,4 +252,6 @@ export interface TimelineOptions {
   speed?: number;
   /** Treat ActionFrame.duration as milliseconds (true, default) or seconds. */
   durationInMilliseconds?: boolean;
+  /** Optional starting pose interpolated into frame 0 over frame 0's duration. */
+  initialPose?: Pose;
 }

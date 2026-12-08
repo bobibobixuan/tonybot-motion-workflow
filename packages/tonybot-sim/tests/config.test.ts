@@ -162,24 +162,38 @@ describe('ACT-40 / EYPT parser', () => {
     }
   });
 
-  it('samples poses on the pure timeline', () => {
+  it('samples poses on the pure timeline using .rob target-duration semantics', () => {
+    const poseA = STAND_POSE;
+    const poseB = STAND_POSE.map((v) => v + 100);
     const frames = [
-      { duration: 1000, pose: STAND_POSE },
-      { duration: 1000, pose: STAND_POSE.map((v) => v + 100) },
+      { duration: 500, pose: poseA },
+      { duration: 100, pose: poseA }, // 100 ms hold (like #7 f16 before stand-up)
+      { duration: 1000, pose: poseB }, // 1000 ms transition poseA -> poseB
     ];
-    expect(samplePoseAtTime(frames, 0)[0]).toBe(STAND_POSE[0]);
-    expect(samplePoseAtTime(frames, 2)[0]).toBe(STAND_POSE[0] + 100);
-    expect(samplePoseAtTime(frames, 0.5)[0]).toBeCloseTo(STAND_POSE[0] + 50, 6);
-    expect(samplePoseAtTime(frames, 1)[0]).toBe(STAND_POSE[0] + 100);
+    // Frame 0 holds poseA when no initialPose is given, frame 1 holds poseA,
+    // and frame 2 smoothly interpolates poseA -> poseB over its own 1000 ms.
+    expect(samplePoseAtTime(frames, 0)[0]).toBe(poseA[0]);
+    expect(samplePoseAtTime(frames, 0.55)[0]).toBe(poseA[0]);
+    expect(samplePoseAtTime(frames, 0.6)[0]).toBe(poseA[0]);
+    expect(samplePoseAtTime(frames, 1.1)[0]).toBeCloseTo(poseA[0] + 50, 6);
+    expect(samplePoseAtTime(frames, 1.6)[0]).toBe(poseB[0]);
 
+    // Non-looping timeline stays at poseB at the end (no premature wrap to frame 0).
     const timeline = new PoseTimeline(frames, { loop: false, speed: 1 });
-    expect(timeline.durationSeconds).toBe(2);
-    timeline.update(1);
+    expect(timeline.durationSeconds).toBeCloseTo(1.6, 6);
+    timeline.update(0.8);
     expect(timeline.progress).toBeCloseTo(0.5, 6);
-    expect(timeline.currentFrameIndex).toBe(1);
+    expect(timeline.currentFrameIndex).toBe(2);
+    expect(timeline.sample()[0]).toBeCloseTo(poseA[0] + 20, 6);
     timeline.setProgress(1);
     expect(timeline.finished).toBe(true);
+    expect(timeline.sample()[0]).toBe(poseB[0]);
     timeline.setTime(-5);
     expect(timeline.time).toBe(0);
+
+    // Looping timeline transitions smoothly from last frame -> frame 0 on wrap.
+    const looping = new PoseTimeline(frames, { loop: true, speed: 1 });
+    looping.update(1.6 + 0.25); // halfway into frame 0 on cycle 2
+    expect(looping.sample()[0]).toBeCloseTo(poseA[0] + 50, 6);
   });
 });

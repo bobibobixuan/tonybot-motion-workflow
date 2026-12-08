@@ -537,7 +537,7 @@
           -0.053809,
           0.005601
         ],
-        "friction": 0.7,
+        "friction": 0.45,
         "restitution": 0,
         "contactsGround": true
       }
@@ -648,7 +648,7 @@
           -0.05391,
           0.00595
         ],
-        "friction": 0.7,
+        "friction": 0.45,
         "restitution": 0,
         "contactsGround": true
       }
@@ -996,9 +996,9 @@
         3.15
       ],
       "pd": {
-        "stiffness": 5,
-        "damping": 0.54,
-        "maxForce": 3
+        "stiffness": 22,
+        "damping": 0.7,
+        "maxForce": 8
       },
       "glbFrameNode": "servo_08_l_shoulder_pitch",
       "glbServoLocalTranslationModelUnits": [
@@ -1028,9 +1028,9 @@
         3
       ],
       "pd": {
-        "stiffness": 5,
-        "damping": 0.54,
-        "maxForce": 3
+        "stiffness": 22,
+        "damping": 0.7,
+        "maxForce": 8
       },
       "glbFrameNode": "servo_07_l_shoulder_roll",
       "glbServoLocalTranslationModelUnits": [
@@ -1060,9 +1060,9 @@
         2.6
       ],
       "pd": {
-        "stiffness": 4,
-        "damping": 0.48,
-        "maxForce": 2.5
+        "stiffness": 20,
+        "damping": 0.7,
+        "maxForce": 8
       },
       "glbFrameNode": "servo_06_l_elbow",
       "glbServoLocalTranslationModelUnits": [
@@ -1092,9 +1092,9 @@
         3.15
       ],
       "pd": {
-        "stiffness": 5,
-        "damping": 0.54,
-        "maxForce": 3
+        "stiffness": 22,
+        "damping": 0.7,
+        "maxForce": 8
       },
       "glbFrameNode": "servo_16_r_shoulder_pitch",
       "glbServoLocalTranslationModelUnits": [
@@ -1124,9 +1124,9 @@
         3
       ],
       "pd": {
-        "stiffness": 5,
-        "damping": 0.54,
-        "maxForce": 3
+        "stiffness": 22,
+        "damping": 0.7,
+        "maxForce": 8
       },
       "glbFrameNode": "servo_15_r_shoulder_roll",
       "glbServoLocalTranslationModelUnits": [
@@ -1156,9 +1156,9 @@
         2.6
       ],
       "pd": {
-        "stiffness": 4,
-        "damping": 0.48,
-        "maxForce": 2.5
+        "stiffness": 20,
+        "damping": 0.7,
+        "maxForce": 8
       },
       "glbFrameNode": "servo_14_r_elbow",
       "glbServoLocalTranslationModelUnits": [

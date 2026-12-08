@@ -294,6 +294,13 @@ export function mountWorkbench(root: HTMLElement): void {
   let activeLimb: LimbKey = 'all';
   let speedIndex = 1; // 1x
   let activeActionLabel = '已就绪';
+  let userOverrodeCutMotors = false;
+  const cutMotorsInput = el<HTMLInputElement>(root, '#cut-motors');
+
+  function setCutMotors(enabled: boolean): void {
+    cutMotorsInput.checked = enabled;
+    scene.updatePhysicsConfig({ fallDetection: { cutMotorsOnFall: enabled } });
+  }
 
   document.documentElement.dataset.theme = 'dark';
 
@@ -486,14 +493,23 @@ export function mountWorkbench(root: HTMLElement): void {
     updateServoReadouts();
   }
 
-  function loadFrames(frames: ActionFrame[], label?: string): void {
+  function loadFrames(
+    frames: ActionFrame[],
+    label?: string,
+    options: { resetWorld?: boolean; initialPose?: Pose } = {},
+  ): void {
+    const startPose = options.resetWorld ? STAND_POSE : (options.initialPose ?? currentPose);
     timeline = new PoseTimeline(frames, {
       loop: loopButton.classList.contains('active'),
       speed: SPEEDS[speedIndex],
+      initialPose: startPose,
     });
     if (label) {
       activeActionLabel = label;
       statusText.textContent = label;
+    }
+    if (options.resetWorld && scene.getMode() === 'physics') {
+      scene.resetPhysics(STAND_POSE);
     }
     applyPose(timeline.sample());
     playing = true;
@@ -507,6 +523,9 @@ export function mountWorkbench(root: HTMLElement): void {
   });
   el<HTMLElement>(root, '#restart').addEventListener('click', () => {
     timeline.reset();
+    if (scene.getMode() === 'physics') {
+      scene.resetPhysics(STAND_POSE);
+    }
     applyPose(timeline.sample());
     playing = true;
     playButton.textContent = '暂停';
@@ -569,8 +588,14 @@ export function mountWorkbench(root: HTMLElement): void {
 
   el<HTMLElement>(root, '#reset-view').addEventListener('click', () => scene.resetView());
   el<HTMLElement>(root, '#reset-stand').addEventListener('click', () => {
+    playing = false;
+    playButton.textContent = '播放';
+    timeline.reset();
     applyPose([...STAND_POSE]);
-    scene.resetPhysics(STAND_POSE);
+    if (scene.getMode() === 'physics') {
+      scene.resetPhysics(STAND_POSE);
+    }
+    updateTimelineUi();
     activeActionLabel = '立正';
     statusText.textContent = '立正';
   });
@@ -637,18 +662,23 @@ export function mountWorkbench(root: HTMLElement): void {
     const item = (event.target as HTMLElement).closest<HTMLElement>('.action-item[data-slug]');
     if (!item) return;
     const slug = item.dataset.slug!;
+    const meta = actions.find((a) => a.slug === slug);
     void fetch(`/tonybot-data/official-actions/actions/${slug}.json`)
       .then((response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.json() as Promise<ActionJson>;
       })
       .then((action) => {
+        const isFloorAction = meta?.category === 'floor' || meta?.id === 101 || meta?.id === 102;
+        if (!userOverrodeCutMotors) {
+          setCutMotors(!isFloorAction);
+        }
         const frames: ActionFrame[] = action.frames.map((frame) => ({
           duration: frame.duration,
           durationMs: frame.duration,
           pose: frame.pose,
         }));
-        loadFrames(frames, action.name);
+        loadFrames(frames, action.name, { resetWorld: true });
         for (const node of actionList.querySelectorAll('.action-item')) {
           node.classList.toggle('selected', node === item);
         }
@@ -752,7 +782,8 @@ export function mountWorkbench(root: HTMLElement): void {
     pushMagnitude = Number((event.target as HTMLInputElement).value);
     valPush.textContent = `${pushMagnitude.toFixed(1)} N·s`;
   });
-  el<HTMLInputElement>(root, '#cut-motors').addEventListener('change', (event) => {
+  cutMotorsInput.addEventListener('change', (event) => {
+    userOverrodeCutMotors = true;
     const checked = (event.target as HTMLInputElement).checked;
     scene.updatePhysicsConfig({ fallDetection: { cutMotorsOnFall: checked } });
   });

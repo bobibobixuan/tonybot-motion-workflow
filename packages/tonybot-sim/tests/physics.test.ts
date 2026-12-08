@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { STAND_POSE } from '../src/config.ts';
 import { TonybotPhysicsEngine } from '../src/physics/rapierEngine.ts';
 import { signedDistanceToPolygon } from '../src/physics/stability.ts';
+import { PoseTimeline } from '../src/timeline.ts';
 import type { PhysicsTelemetry, Pose } from '../src/types.ts';
 
 const FIXED_DT = 1 / 240;
@@ -155,6 +156,27 @@ describe('Rapier3D WASM physics (real headless simulation)', () => {
       const after = simulate(engine, 0.5);
       expect(after.joints.find((j) => j.joint === 'r_shoulder_pitch')!.targetRad)
         .not.toBeCloseTo(before, 3);
+    } finally {
+      engine.dispose();
+    }
+  });
+
+  it('re-enables motors when cutMotorsOnFall is turned off after a fall', async () => {
+    const engine = await TonybotPhysicsEngine.create();
+    try {
+      simulate(engine, 0.5);
+      engine.applyTorsoImpulse([5, 0, 0]);
+      const fallen = simulate(engine, 2.0);
+      expect(fallen.fallen).toBe(true);
+
+      // Turning off cutMotorsOnFall must re-engage the servo controller.
+      engine.updateConfig({ fallDetection: { cutMotorsOnFall: false } });
+      const before = engine.getTelemetry().joints.find((j) => j.joint === 'r_shoulder_pitch')!.targetRad;
+      engine.setTargetPose([...STAND_POSE.slice(0, 15), 1000]);
+      const after = simulate(engine, 0.5);
+      expect(after.joints.find((j) => j.joint === 'r_shoulder_pitch')!.targetRad)
+        .not.toBeCloseTo(before, 2);
+      expectFinite(engine, 're-enable motors');
     } finally {
       engine.dispose();
     }
@@ -470,6 +492,56 @@ describe('official actions — real physics regression', () => {
       expect(end.feetGrounded).toEqual(['r_foot', 'l_foot']);
       expect(end.torsoTiltDeg).toBeLessThan(8);
     });
+  });
+
+  it('7号俯卧撑: lowers into push-up reps and stands back up cleanly without flying or flipping', async () => {
+    const action = loadOfficialAction(7);
+    const engine = await TonybotPhysicsEngine.create({
+      fallDetection: { maxTiltDeg: 48, minTorsoHeightMeters: 0.14, cutMotorsOnFall: false },
+    });
+    try {
+      engine.setTargetPose(STAND_POSE);
+      simulate(engine, 0.5);
+
+      const timeline = new PoseTimeline(action.frames, {
+        loop: false,
+        speed: 1,
+        initialPose: STAND_POSE,
+      });
+      const totalSeconds = timeline.durationSeconds;
+      const steps = Math.ceil((totalSeconds + 0.6) / FIXED_DT);
+
+      let minRepTorsoH = Infinity;
+      let maxRepTorsoH = 0;
+      let maxComY = 0;
+      let airborneSeconds = 0;
+
+      for (let i = 0; i < steps; i++) {
+        const t = i * FIXED_DT;
+        engine.setTargetPose(t <= totalSeconds ? timeline.update(FIXED_DT) : action.frames[action.frames.length - 1].pose);
+        const telemetry = engine.step(FIXED_DT);
+        maxComY = Math.max(maxComY, telemetry.stability.com[1]);
+        if (telemetry.feetGrounded.length === 0) airborneSeconds += FIXED_DT;
+        if (t >= 3.7 && t <= 6.4) {
+          minRepTorsoH = Math.min(minRepTorsoH, telemetry.torsoHeightMeters);
+          maxRepTorsoH = Math.max(maxRepTorsoH, telemetry.torsoHeightMeters);
+        }
+      }
+
+      const end = engine.getTelemetry();
+      expectFinite(engine, action.name);
+      // Push-ups genuinely dip and push back up (> 2 cm vertical torso stroke).
+      expect(maxRepTorsoH - minRepTorsoH).toBeGreaterThan(0.02);
+      // Never launches into the air on stand-up.
+      expect(maxComY).toBeLessThan(0.24);
+      expect(airborneSeconds).toBeLessThan(0.1);
+      // Stands all the way back up onto both feet.
+      expect(end.fallen).toBe(false);
+      expect(end.feetGrounded).toEqual(['r_foot', 'l_foot']);
+      expect(end.torsoTiltDeg).toBeLessThan(8);
+    } finally {
+      engine.dispose();
+    }
   });
 
   it('an upward impulse really lifts both feet off the ground and gravity lands them again', async () => {

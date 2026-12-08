@@ -111,12 +111,12 @@ const JOINT_DEFS = [
   { joint: 'l_knee', id: 11, bodyA: 'l_thigh', bodyB: 'l_shin', parentFrame: 'servo_12_l_hip_pitch', childFrame: 'servo_11_l_knee', axis: 'x', limits: [-2.5, 2.5], stiffness: 30, damping: 2.34, maxForce: 10 },
   { joint: 'l_ankle', id: 10, bodyA: 'l_shin', bodyB: 'l_ankle_carrier', parentFrame: 'servo_11_l_knee', childFrame: 'servo_10_l_ankle', axis: 'x', limits: [-1.75, 1.75], stiffness: 26, damping: 1.98, maxForce: 8 },
   { joint: 'l_ankle_roll', id: 9, bodyA: 'l_ankle_carrier', bodyB: 'l_foot', parentFrame: 'servo_10_l_ankle', childFrame: 'servo_10_l_ankle', outputNode: 'servo_09_l_ankle_roll', axis: 'z', limits: [-1.0, 1.0], stiffness: 26, damping: 2.2, maxForce: 10 },
-  { joint: 'l_shoulder_pitch', id: 8, bodyA: 'torso', bodyB: 'l_shoulder_mount', parentFrame: 'tonybot_root', childFrame: 'servo_08_l_shoulder_pitch', axis: 'x', limits: [-3.15, 3.15], stiffness: 5, damping: 0.54, maxForce: 3 },
-  { joint: 'l_shoulder_roll', id: 7, bodyA: 'l_shoulder_mount', bodyB: 'l_upper_arm', parentFrame: 'servo_08_l_shoulder_pitch', childFrame: 'servo_07_l_shoulder_roll', axis: 'z', limits: [-3.0, 3.0], stiffness: 5, damping: 0.54, maxForce: 3 },
-  { joint: 'l_elbow', id: 6, bodyA: 'l_upper_arm', bodyB: 'l_forearm', parentFrame: 'servo_07_l_shoulder_roll', childFrame: 'servo_06_l_elbow', axis: 'z', limits: [-2.6, 2.6], stiffness: 4, damping: 0.48, maxForce: 2.5 },
-  { joint: 'r_shoulder_pitch', id: 16, bodyA: 'torso', bodyB: 'r_shoulder_mount', parentFrame: 'tonybot_root', childFrame: 'servo_16_r_shoulder_pitch', axis: 'x', limits: [-3.15, 3.15], stiffness: 5, damping: 0.54, maxForce: 3 },
-  { joint: 'r_shoulder_roll', id: 15, bodyA: 'r_shoulder_mount', bodyB: 'r_upper_arm', parentFrame: 'servo_16_r_shoulder_pitch', childFrame: 'servo_15_r_shoulder_roll', axis: 'z', limits: [-3.0, 3.0], stiffness: 5, damping: 0.54, maxForce: 3 },
-  { joint: 'r_elbow', id: 14, bodyA: 'r_upper_arm', bodyB: 'r_forearm', parentFrame: 'servo_15_r_shoulder_roll', childFrame: 'servo_14_r_elbow', axis: 'z', limits: [-2.6, 2.6], stiffness: 4, damping: 0.48, maxForce: 2.5 },
+  { joint: 'l_shoulder_pitch', id: 8, bodyA: 'torso', bodyB: 'l_shoulder_mount', parentFrame: 'tonybot_root', childFrame: 'servo_08_l_shoulder_pitch', axis: 'x', limits: [-3.15, 3.15], stiffness: 22, damping: 0.7, maxForce: 8 },
+  { joint: 'l_shoulder_roll', id: 7, bodyA: 'l_shoulder_mount', bodyB: 'l_upper_arm', parentFrame: 'servo_08_l_shoulder_pitch', childFrame: 'servo_07_l_shoulder_roll', axis: 'z', limits: [-3.0, 3.0], stiffness: 22, damping: 0.7, maxForce: 8 },
+  { joint: 'l_elbow', id: 6, bodyA: 'l_upper_arm', bodyB: 'l_forearm', parentFrame: 'servo_07_l_shoulder_roll', childFrame: 'servo_06_l_elbow', axis: 'z', limits: [-2.6, 2.6], stiffness: 20, damping: 0.7, maxForce: 8 },
+  { joint: 'r_shoulder_pitch', id: 16, bodyA: 'torso', bodyB: 'r_shoulder_mount', parentFrame: 'tonybot_root', childFrame: 'servo_16_r_shoulder_pitch', axis: 'x', limits: [-3.15, 3.15], stiffness: 22, damping: 0.7, maxForce: 8 },
+  { joint: 'r_shoulder_roll', id: 15, bodyA: 'r_shoulder_mount', bodyB: 'r_upper_arm', parentFrame: 'servo_16_r_shoulder_pitch', childFrame: 'servo_15_r_shoulder_roll', axis: 'z', limits: [-3.0, 3.0], stiffness: 22, damping: 0.7, maxForce: 8 },
+  { joint: 'r_elbow', id: 14, bodyA: 'r_upper_arm', bodyB: 'r_forearm', parentFrame: 'servo_15_r_shoulder_roll', childFrame: 'servo_14_r_elbow', axis: 'z', limits: [-2.6, 2.6], stiffness: 20, damping: 0.7, maxForce: 8 },
 ];
 
 function aabbOf(frameNodeName, meshName, outputFrame) {
@@ -151,7 +151,7 @@ function aabbOf(frameNodeName, meshName, outputFrame) {
       shape: 'box',
       halfExtents,
       center,
-      friction: meshName.includes('foot') ? 0.95 : 0.7,
+      friction: meshName.includes('foot') ? 0.95 : meshName.includes('forearm') ? 0.45 : 0.7,
       restitution: meshName.includes('foot') ? 0.02 : 0,
       contactsGround: BODY_DEFS.find((d) => d.mesh === meshName).ground,
     },
