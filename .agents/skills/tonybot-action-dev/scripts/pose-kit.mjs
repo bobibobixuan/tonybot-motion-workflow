@@ -12,8 +12,12 @@
  *                   negative = straighten leg (-47° straightens STAND_POSE pre-bend).
  *  - ankle (X):     negative = dorsiflex (shin tilts forward / squat);
  *                   positive = plantarflex (+26.9° aligns with straight leg).
- *  - hip_roll (Z):  positive = tilt body/leg right-side up (lateral shift left when coupled with ankle_roll).
- *  - ankle_roll(Z): positive = tilt shin/body toward robot-left (+X) over left foot.
+ *  - hip_roll (Z):  positive = abduct left leg outward (+X) / adduct right leg;
+ *                   negative = abduct right leg outward (-X) / adduct left leg.
+ *  - ankle_roll(Z): positive = tilt shins & body toward robot-left (+X, over left foot);
+ *                   negative = tilt shins & body toward robot-right (-X, over right foot).
+ *                   Hardware note: medial lean stops around ±15° on support foot, while
+ *                   swing-foot push-off supination reaches ±34°..38°.
  *  - shoulder_pitch (X): negative = raise arm forward & overhead (-90° horizontal forward, -180° straight up);
  *                        positive = swing arm backward behind torso.
  *  - l_shoulder_roll (Z): positive = abduct left arm outward (+X); negative = adduct inward.
@@ -55,6 +59,18 @@ export const SERVOS = Object.freeze([
   { id: 16, ch: 15, joint: 'r_shoulder_pitch', axis: 'x', neutral: 275, dir:  1, vis: -1, group: 'r_arm', mirrorCh: 7  },
 ]);
 
+/**
+ * Verified aluminum-bracket hardware envelope learned from 86 official plain
+ * Tonybot actions (2,960 frames) via tools/python/rob_safety.py.
+ * Staying inside `min..max` and `maxDelta` avoids real bracket collisions and
+ * guarantees 0 joint-range / 0 delta errors in rob_safety.py.
+ */
+export const HARDWARE_ENVELOPE = Object.freeze({
+  min:      [436,  32,   0, 125, 375, 125, 125,    0, 342, 220,   55, 141, 249,  33, 115,    0],
+  max:      [642, 780, 955, 857, 750, 1000, 884, 1000, 563, 955, 1000, 875, 624, 875, 875, 1000],
+  maxDelta: [124, 370, 630, 645, 250, 750, 732,  871, 158, 361,  576, 646, 251, 750, 706,  871],
+});
+
 const BY_JOINT = Object.fromEntries(SERVOS.map((s) => [s.joint, s]));
 
 /** Return a mutable copy of official STAND_POSE (all motor angles = 0°). */
@@ -72,7 +88,7 @@ export function straightStandPose() {
 }
 
 /** Convert a physical/visual angle (motorDeg) to a clamped raw 0..1000 servo count. */
-export function motorDegToRaw(joint, motorDeg) {
+export function motorDegToRaw(joint, motorDeg, { clampHardware = false } = {}) {
   const s = BY_JOINT[joint];
   if (!s) throw new Error(`Unknown joint: ${joint}`);
   const [minRad, maxRad] = LIMITS_BY_JOINT[joint];
@@ -80,8 +96,12 @@ export function motorDegToRaw(joint, motorDeg) {
   const maxDeg = (maxRad * 180) / Math.PI;
   const clampedDeg = Math.max(minDeg, Math.min(maxDeg, motorDeg));
   const semanticDeg = clampedDeg * s.vis;
-  const raw = s.neutral + (semanticDeg / SERVO_RANGE_DEG) * 1000 * s.dir;
-  return Math.max(0, Math.min(1000, Math.round(raw)));
+  let raw = Math.round(s.neutral + (semanticDeg / SERVO_RANGE_DEG) * 1000 * s.dir);
+  raw = Math.max(0, Math.min(1000, raw));
+  if (clampHardware) {
+    raw = Math.max(HARDWARE_ENVELOPE.min[s.ch], Math.min(HARDWARE_ENVELOPE.max[s.ch], raw));
+  }
+  return raw;
 }
 
 /** Read current physical/visual angle (motorDeg) of a joint from a pose. */
@@ -91,20 +111,62 @@ export function rawToMotorDeg(joint, raw) {
   return (((raw - s.neutral) * s.dir) / 1000) * SERVO_RANGE_DEG * s.vis;
 }
 
+/** Clamp every channel of a 16-channel pose to the verified hardware envelope. */
+export function clampPoseToHardware(pose) {
+  return pose.map((v, ch) =>
+    Math.max(HARDWARE_ENVELOPE.min[ch], Math.min(HARDWARE_ENVELOPE.max[ch], Math.round(v))),
+  );
+}
+
+/**
+ * Audit a frame array against HARDWARE_ENVELOPE (channel range + per-frame delta).
+ * Returns `{ ok, rangeViolations, deltaViolations }`.
+ */
+export function checkHardwareEnvelope(frames) {
+  const rangeViolations = [];
+  const deltaViolations = [];
+  for (let i = 0; i < frames.length; i++) {
+    const pose = frames[i].pose;
+    for (let ch = 0; ch < 16; ch++) {
+      const v = pose[ch];
+      if (v < HARDWARE_ENVELOPE.min[ch] || v > HARDWARE_ENVELOPE.max[ch]) {
+        rangeViolations.push({
+          frame: i, ch, id: ch + 1, joint: SERVOS[ch].joint, value: v,
+          min: HARDWARE_ENVELOPE.min[ch], max: HARDWARE_ENVELOPE.max[ch],
+        });
+      }
+      if (i > 0) {
+        const d = Math.abs(v - frames[i - 1].pose[ch]);
+        if (d > HARDWARE_ENVELOPE.maxDelta[ch]) {
+          deltaViolations.push({
+            frame: i, ch, id: ch + 1, joint: SERVOS[ch].joint, delta: d,
+            maxDelta: HARDWARE_ENVELOPE.maxDelta[ch],
+          });
+        }
+      }
+    }
+  }
+  return {
+    ok: rangeViolations.length === 0 && deltaViolations.length === 0,
+    rangeViolations,
+    deltaViolations,
+  };
+}
+
 /** Set one joint angle (motorDeg) on a cloned pose. */
-export function setJointDeg(pose, joint, motorDeg) {
+export function setJointDeg(pose, joint, motorDeg, opts) {
   const next = [...pose];
   const s = BY_JOINT[joint];
   if (!s) throw new Error(`Unknown joint: ${joint}`);
-  next[s.ch] = motorDegToRaw(joint, motorDeg);
+  next[s.ch] = motorDegToRaw(joint, motorDeg, opts);
   return next;
 }
 
 /** Build a pose by applying a map of `{ jointName: motorDeg }` onto a base pose (default STAND_POSE). */
-export function poseFromAngles(angleMap, basePose = standPose()) {
+export function poseFromAngles(angleMap, basePose = standPose(), opts) {
   let out = [...basePose];
   for (const [joint, deg] of Object.entries(angleMap)) {
-    out = setJointDeg(out, joint, deg);
+    out = setJointDeg(out, joint, deg, opts);
   }
   return out;
 }
@@ -113,13 +175,13 @@ export function poseFromAngles(angleMap, basePose = standPose()) {
  * Exact left/right mirror of any 16-channel pose.
  * X-axis joints swap directly with same motorDeg; Z-axis joints swap with negated motorDeg.
  */
-export function mirrorPose(pose) {
+export function mirrorPose(pose, { clampHardware = false } = {}) {
   const out = new Array(16);
   for (const s of SERVOS) {
     const partner = SERVOS[s.mirrorCh];
     const partnerDeg = rawToMotorDeg(partner.joint, pose[partner.ch]);
     const mirroredDeg = s.axis === 'x' ? partnerDeg : -partnerDeg;
-    out[s.ch] = motorDegToRaw(s.joint, mirroredDeg);
+    out[s.ch] = motorDegToRaw(s.joint, mirroredDeg, { clampHardware });
   }
   return out;
 }
@@ -130,15 +192,15 @@ export function mirrorPose(pose) {
  *  - abductDeg: 0 = against body, +90 = straight out to side (auto-mirrored for left/right!)
  *  - bendDeg:   0 = straight elbow, +90 = forearm bent inward toward chest (auto-mirrored!)
  */
-export function setArm(pose, side, { pitchDeg, abductDeg, bendDeg } = {}) {
+export function setArm(pose, side, { pitchDeg, abductDeg, bendDeg } = {}, opts) {
   let out = [...pose];
   const sides = side === 'both' ? ['left', 'right'] : [side];
   for (const s of sides) {
     const p = s === 'left' ? 'l' : 'r';
     const signZ = s === 'left' ? 1 : -1;
-    if (pitchDeg !== undefined) out = setJointDeg(out, `${p}_shoulder_pitch`, pitchDeg);
-    if (abductDeg !== undefined) out = setJointDeg(out, `${p}_shoulder_roll`, signZ * abductDeg);
-    if (bendDeg !== undefined) out = setJointDeg(out, `${p}_elbow`, -signZ * bendDeg);
+    if (pitchDeg !== undefined) out = setJointDeg(out, `${p}_shoulder_pitch`, pitchDeg, opts);
+    if (abductDeg !== undefined) out = setJointDeg(out, `${p}_shoulder_roll`, signZ * abductDeg, opts);
+    if (bendDeg !== undefined) out = setJointDeg(out, `${p}_elbow`, -signZ * bendDeg, opts);
   }
   return out;
 }
@@ -170,55 +232,151 @@ export function squatAndLean(pose, {
 }
 
 /**
- * Lateral weight transfer onto the chosen support foot ('left' | 'right').
- * Uses ankle_roll (ID1/ID9) to lean the legs over the support sole and partial
- * hip_roll counter-rotation (`torsoCounterRatio`, default 0.35) so the upper
- * body translates far enough sideways to bring CoM cleanly inside one foot.
- *  - shiftDeg:          ankle_roll shift toward support foot (typical 12..20°)
- *  - torsoCounterRatio: 0 = torso leans with leg (max CoM shift), 1 = torso stays vertical
- *  - squatDeg:          optional knee bend during transfer (negative straightens leg, e.g. -25°)
+ * Biomechanical lateral weight transfer onto the chosen support foot ('left' | 'right').
+ *
+ * Key Tonybot hardware physics (verified against #17 & Rapier3D):
+ *  - The support foot's medial ankle roll is capped near ~14.5° by the real aluminum
+ *    ankle bracket (`l_ankle_roll <= +15.1°`, `r_ankle_roll >= -15.4°`).
+ *  - Using a LARGER push-off ankle roll on the swing foot (`pushOffDeg ≈ 24..28°`)
+ *    actively pushes the pelvis sideways over the support sole while keeping the
+ *    support sole 100% flat on the ground!
+ *  - Keeping `supportHipRollDeg` small (`0..-4°`, `torsoCounterRatio ≈ 0..0.2`) lets
+ *    the torso mass translate cleanly over the support sole center.
+ *
+ * Options:
+ *  - supportAnkleRollDeg: medial roll on support ankle (default 13.5°, safe inside ±15°)
+ *  - pushOffDeg:          swing ankle push-off roll toward support foot (default 26°)
+ *  - torsoCounterRatio:   0 = torso leans with support leg (max CoM shift), 1 = vertical
+ *  - squatDeg:            knee angle during transfer (-47° = straight leg, 0° = STAND_POSE)
+ *  - torsoPitchDeg:       optional fore/aft lean (+ = forward)
+ *  - ankleTrimDeg:        optional ankle fore/aft trim (+ = CoM backward)
  */
 export function shiftWeightToFoot(pose, supportFoot, {
-  shiftDeg = 15,
-  torsoCounterRatio = 0.35,
-  squatDeg = -20,
+  supportAnkleRollDeg = 13.5,
+  shiftDeg, // backwards-compatible alias for supportAnkleRollDeg
+  pushOffDeg = 26.0,
+  torsoCounterRatio = 0.0,
+  squatDeg = -47.0,
+  torsoPitchDeg = 0,
+  ankleTrimDeg = 0,
+  clampHardware = true,
 } = {}) {
   const dir = supportFoot === 'left' ? 1 : -1;
-  const knee = squatDeg;
-  const ankle = -0.5 * squatDeg;
-  const hip = -0.5 * squatDeg;
-  const hipRoll = -dir * shiftDeg * torsoCounterRatio;
+  const supAR = shiftDeg ?? supportAnkleRollDeg;
+  const supPrefix = supportFoot === 'left' ? 'l' : 'r';
+  const swgPrefix = supportFoot === 'left' ? 'r' : 'l';
+
+  // Straight-leg calibration: at squatDeg = -47, hip = +22.6, ankle = +26.9 matches #104
+  const isStraight = Math.abs(squatDeg - (-47)) < 1;
+  const baseKnee = squatDeg;
+  const baseAnkle = isStraight ? 26.9 : -0.5 * squatDeg;
+  const baseHip = isStraight ? 22.6 : -0.5 * squatDeg;
+
+  const ankle = baseAnkle + ankleTrimDeg;
+  const hip = baseHip - torsoPitchDeg - ankleTrimDeg;
+  const hipRoll = -dir * supAR * torsoCounterRatio;
+
   return poseFromAngles({
-    r_hip_pitch: hip,        l_hip_pitch: hip,
-    r_knee: knee,            l_knee: knee,
-    r_ankle: ankle,          l_ankle: ankle,
-    r_ankle_roll: dir * shiftDeg, l_ankle_roll: dir * shiftDeg,
-    r_hip_roll: hipRoll,          l_hip_roll: hipRoll,
-  }, pose);
+    [`${supPrefix}_hip_pitch`]: hip,
+    [`${supPrefix}_knee`]: baseKnee,
+    [`${supPrefix}_ankle`]: ankle,
+    [`${supPrefix}_ankle_roll`]: dir * supAR,
+    [`${supPrefix}_hip_roll`]: hipRoll,
+
+    [`${swgPrefix}_hip_pitch`]: hip,
+    [`${swgPrefix}_knee`]: baseKnee,
+    [`${swgPrefix}_ankle`]: ankle,
+    [`${swgPrefix}_ankle_roll`]: dir * pushOffDeg,
+    [`${swgPrefix}_hip_roll`]: hipRoll,
+  }, pose, { clampHardware });
 }
 
 /**
  * Lift the swing leg ('left' | 'right') while leaving the support leg untouched.
- *  - hipPitchDeg: negative lifts thigh forward (e.g. -35..-70°)
- *  - kneeDeg:     positive bends knee (e.g. +30..+80°); negative extends kick (-45°)
- *  - ankleDeg:    ankle pitch of lifted foot
- *  - abductDeg:   positive swings lifted leg outward away from midline
+ *  - hipPitchDeg:  negative lifts thigh forward (e.g. -35..-62°); positive extends backward (+35..+50°)
+ *  - kneeDeg:      positive bends knee (e.g. +30..+85°); negative straightens knee (-47°)
+ *  - ankleDeg:     ankle pitch of lifted foot
+ *  - abductDeg:    positive swings lifted leg outward away from midline (up to +55°)
+ *  - ankleRollDeg: optional roll of the lifted foot (default 0° = neutral)
  */
 export function liftLeg(pose, leg, {
   hipPitchDeg = -35,
   kneeDeg = 45,
   ankleDeg = 0,
   abductDeg = 0,
+  ankleRollDeg = 0,
+  clampHardware = true,
 } = {}) {
   const p = leg === 'left' ? 'l' : 'r';
   const signAbduct = leg === 'left' ? 1 : -1;
   let out = [...pose];
-  out = setJointDeg(out, `${p}_hip_pitch`, hipPitchDeg);
-  out = setJointDeg(out, `${p}_knee`, kneeDeg);
-  out = setJointDeg(out, `${p}_ankle`, ankleDeg);
+  out = setJointDeg(out, `${p}_hip_pitch`, hipPitchDeg, { clampHardware });
+  out = setJointDeg(out, `${p}_knee`, kneeDeg, { clampHardware });
+  out = setJointDeg(out, `${p}_ankle`, ankleDeg, { clampHardware });
+  out = setJointDeg(out, `${p}_ankle_roll`, signAbduct * ankleRollDeg, { clampHardware });
   if (abductDeg !== 0) {
-    const curRoll = rawToMotorDeg(`${p}_hip_roll`, out[BY_JOINT[`${p}_hip_roll`].ch]);
-    out = setJointDeg(out, `${p}_hip_roll`, curRoll + signAbduct * abductDeg);
+    out = setJointDeg(out, `${p}_hip_roll`, signAbduct * abductDeg, { clampHardware });
+  }
+  return out;
+}
+
+/**
+ * Unified declarative single-leg balance pose builder.
+ * Builds a complete 16-DOF pose on `supportFoot` ('left' | 'right') with
+ * automatic left/right sign handling for support leg, swing leg, and both arms.
+ *
+ * Arms are specified in functional roles (`supportArm` = arm on support-foot side,
+ * `swingArm` = arm on lifted-leg side) using `{ pitchDeg, abductDeg, bendDeg }`.
+ */
+export function singleLegPose({
+  supportFoot = 'left',
+  // Support leg parameters
+  supportAnkleRollDeg = 13.5,
+  supportHipRollDeg = 0,
+  supportSquatDeg = -47.0,
+  torsoPitchDeg = 0,
+  supportAnkleTrimDeg = 0,
+  // Swing leg parameters (in anatomical direction: abductDeg > 0 = outward)
+  swing = {},
+  // Arms by functional role
+  supportArm = {},
+  swingArm = {},
+  basePose = standPose(),
+  clampHardware = true,
+} = {}) {
+  const swingFoot = supportFoot === 'left' ? 'right' : 'left';
+  const dir = supportFoot === 'left' ? 1 : -1;
+  const supP = supportFoot === 'left' ? 'l' : 'r';
+
+  const isStraight = Math.abs(supportSquatDeg - (-47)) < 1;
+  const baseAnkle = isStraight ? 26.9 : -0.5 * supportSquatDeg;
+  const baseHip = isStraight ? 22.6 : -0.5 * supportSquatDeg;
+
+  const supAnkle = baseAnkle + supportAnkleTrimDeg;
+  const supHip = baseHip - torsoPitchDeg - supportAnkleTrimDeg;
+
+  let out = poseFromAngles({
+    [`${supP}_hip_pitch`]: supHip,
+    [`${supP}_knee`]: supportSquatDeg,
+    [`${supP}_ankle`]: supAnkle,
+    [`${supP}_ankle_roll`]: dir * supportAnkleRollDeg,
+    [`${supP}_hip_roll`]: -dir * supportHipRollDeg,
+  }, basePose, { clampHardware });
+
+  out = liftLeg(out, swingFoot, {
+    hipPitchDeg: swing.hipPitchDeg ?? -25,
+    kneeDeg: swing.kneeDeg ?? 50,
+    ankleDeg: swing.ankleDeg ?? -15,
+    abductDeg: swing.abductDeg ?? 6,
+    ankleRollDeg: swing.ankleRollDeg ?? 0,
+    clampHardware,
+  });
+
+  if (Object.keys(supportArm).length) {
+    out = setArm(out, supportFoot, supportArm, { clampHardware });
+  }
+  if (Object.keys(swingArm).length) {
+    out = setArm(out, swingFoot, swingArm, { clampHardware });
   }
   return out;
 }
@@ -246,6 +404,49 @@ export function autoDuration(fromPose, toPose, {
   }
   const rounded = Math.ceil(neededMs / 20) * 20;
   return Math.max(minMs, Math.min(maxMs, rounded));
+}
+
+/**
+ * Append a transition from the last frame in `frames` to `targetPose`,
+ * automatically splitting into sub-steps if any channel would exceed
+ * `HARDWARE_ENVELOPE.maxDelta` and sizing durations with `autoDuration`.
+ */
+export function appendTransition(frames, targetPose, {
+  duration,
+  safetyFactor = 1.8,
+  minMs = 300,
+  maxMs = 1400,
+  clampHardware = true,
+} = {}) {
+  const to = clampHardware ? clampPoseToHardware(targetPose) : targetPose.map((v) => Math.round(v));
+  const from = frames.length ? frames[frames.length - 1].pose : standPose();
+
+  // Check if any channel exceeds hardware maxDelta; if so, split cleanly
+  let splits = 1;
+  for (let ch = 0; ch < 16; ch++) {
+    const d = Math.abs(to[ch] - from[ch]);
+    if (d > HARDWARE_ENVELOPE.maxDelta[ch]) {
+      splits = Math.max(splits, Math.ceil(d / (HARDWARE_ENVELOPE.maxDelta[ch] * 0.92)));
+    }
+  }
+
+  let prev = from;
+  for (let s = 1; s <= splits; s++) {
+    const pose = s === splits ? to : blendPose(from, to, s / splits);
+    const stepDur = duration !== undefined
+      ? Math.max(minMs, Math.round(duration / splits))
+      : autoDuration(prev, pose, { safetyFactor, minMs, maxMs });
+    frames.push({ duration: stepDur, pose });
+    prev = pose;
+  }
+  return frames;
+}
+
+/** Append a static hold frame repeating the last pose for `duration` ms. */
+export function appendHold(frames, duration = 600) {
+  if (!frames.length) throw new Error('appendHold requires at least one existing frame');
+  frames.push({ duration: Math.round(duration), pose: [...frames[frames.length - 1].pose] });
+  return frames;
 }
 
 /** Write an action JSON spec ready for sim-action.mjs. */

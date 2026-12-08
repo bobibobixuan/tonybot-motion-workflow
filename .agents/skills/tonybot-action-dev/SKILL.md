@@ -4,114 +4,128 @@ description: >-
   Use this skill whenever designing, synthesizing, optimizing, or verifying
   brand-new original Tonybot .rob actions from scratch (or modifying existing ones)
   using kinematic synthesis (pose-kit.mjs) and closed-loop Rapier3D physics
-  simulation (sim-action.mjs) in packages/tonybot-sim.
+  simulation + Sim-to-Real stress verification (sim-action.mjs) in packages/tonybot-sim.
 ---
 
-# Tonybot 全新原创动作物理研发技能
+# Tonybot 全新原创动作物理研发与 Sim-to-Real 验证技能
 
-基于 `packages/tonybot-sim` 已标定的 **240 Hz Rapier3D 物理引擎**（1.500 kg 实机配重、240° LX-824HV 行程、5-DOF 踝侧摆腿链、真实接触摩擦）与运动学参数化合成工具，**从零设计、物理闭环调优并编译全新原创 Tonybot `.rob` 动作**——不再局限于裁剪或拼接旧动作库。
+基于 `packages/tonybot-sim` 已标定的 **240 Hz Rapier3D 物理引擎**（1.500 kg 实机配重、240° LX-824HV 行程、5-DOF 踝侧摆腿链、真实接触摩擦）、**86 动作实机铝架硬件包络**与参数化运动学合成库，**从零设计、物理闭环调优、多工况 Sim-to-Real 压测并编译全新原创 Tonybot `.rob` 动作**——完全不依赖旧动作拼接。
 
-> **重要边界**：Rapier3D 仿真通过代表在标定刚体动力学模型下可稳定完成且不超限位，**不等同于真机硬件安全认证**。原创动作首次上真机必须低速或人工扶护测试。
+> **重要边界**：Rapier3D 仿真与 6 工况域随机化压测通过代表动作在标定刚体模型与扰动下具备高稳定裕度，**不等同于真机硬件免护持认证**。任何高难度或翻滚动作首次上真机测试时必须低速或人工轻扶测试，并可将实机表现反哺回标定模型。
 
 ---
 
-## 核心能力与工具
+## 核心工具链
 
 | 工具 | 作用 |
 |---|---|
-| [references/kinematics-and-servos.md](./references/kinematics-and-servos.md) | 16 路舵机物理轴向、中位、`direction`、`visualSign`、限位与左右镜像公式 |
-| [scripts/pose-kit.mjs](./scripts/pose-kit.mjs) | 参数化运动学合成库：按物理角度构造姿态、平脚闭链下蹲/前倾、平行四边形侧移重心、单脚抬腿、双臂姿态、左右镜像与自动舵机速度时长估算 |
-| [scripts/sim-action.mjs](./scripts/sim-action.mjs) | 240 Hz Headless Rapier3D 物理验证、逐帧失稳诊断（CoM 偏移/倾角方向/超速/限位）与 ACT-40 `.rob` 二进制编译器 |
+| [references/kinematics-and-servos.md](./references/kinematics-and-servos.md) | 16 路舵机轴向、86 动作实机铝架限位表（`min/max/maxΔ`）、镜像公式与高难度单脚平衡动力学速查表 |
+| [scripts/pose-kit.mjs](./scripts/pose-kit.mjs) | 参数化运动学合成库：内置 `HARDWARE_ENVELOPE` 限位保护、`shiftWeightToFoot`（非对称蹬地转移）、`singleLegPose`（单脚声明式构建器）、`squatAndLean`、`setArm`、`mirrorPose`、`appendTransition`（自动按 `maxΔ` 拆分与 `autoDuration` 估时）、`checkHardwareEnvelope` |
+| [scripts/sim-action.mjs](./scripts/sim-action.mjs) | 240 Hz Headless Rapier3D 物理验证（支持 `--strict-hardware`、`--sim2real` 6 工况域随机化压测、左右单脚独立支撑时长、`lift` 净抬脚高度、`endDrift` 漂移与逐帧 `--trace`）+ ACT-40 `.rob` 二进制编译器 |
 
 ---
 
 ## 原创动作六步物理研发闭环
 
 ### 1. 动作拆解与动力学规划（From Scratch）
-将用户的自然语言动作需求拆解为**物理阶段状态机**，先确定动作模式与支撑相位：
-- **`upright`（站立/单脚/舞蹈/踢腿/体操/武术）**：
-  - 双脚相位 → 任何抬腿/侧踢/金鸡独立前，**必须先插入「重心侧移预备阶段」**，通过 `ID1/ID5`（右踝/髋侧摆）与 `ID9/ID13`（左踝/髋侧摆）同号联动，把 CoM 完整移入支撑脚脚掌内部（裕度 `> +10 mm`）后再离地抬腿。
-  - 抬腿相位 → 用异侧或双侧手臂外展（`ID7/ID15`）配重，维持支撑脚平贴地面。
-  - 收腿复位相位 → 先落地建立双脚支撑，再回中重心回到 `STAND_POSE`。
-- **`floor`（俯卧撑/仰卧起坐/平板撑/倒地起身/翻滚）**：
-  - 明确主动失稳入地相位（如前倾压过脚尖或深蹲后仰着背）、地面支撑动作相位（手掌/背部/脚底多点接触）、以及慢速蓄力起身相位（`700–900 ms`，严禁短帧暴起）。
-- 仅在需要对照实机极限姿势时，将 `data/official-actions/` 作为物理包络参考，**不作为动作模板上限**。
+先将自然语言动作拆解为**物理相位状态机**：
+- **`upright`（单脚高难平衡 / 体操 / 舞蹈 / 踢腿 / 武术）**：
+  - **起势相位**：建议先从 `STAND_POSE` 过渡到 `straightStandPose()`（直腿立正，重心高且膝/踝处于中立参考位），再进行侧移。
+  - **非对称重心侧移相位（关键）**：实机支撑踝向内侧摆受铝架限位约 `±15°`（左踝 `≤ +15.1°`、右踝 `≥ -15.4°`），必须采用 **`shiftWeightToFoot(..., { supportAnkleRollDeg: 13.5..14.4, pushOffDeg: 26..27.5 })`**——支撑脚平贴地面、摆动脚加大侧摆蹬地把骨盆推到支撑脚正上方，并 `appendHold(frames, 200)` 稳定后再抬腿。
+  - **单脚高难姿态相位**：用 **`singleLegPose()`** 按悬臂方向配平（详见下方单脚专项法则与 `references/kinematics-and-servos.md` 第 4 节）。
+  - **无落地连续转换**：若要在单脚上直接从前抬摆到后燕式，中间必须插入**屈膝过中帧**（防止脚底扫地触发意外触地）。
+  - **双侧镜像闭环**：左右对称的单脚动作应依次完成左脚支撑 → 居中立稳 → 右脚支撑 → 回归 `STAND_POSE`，确保左右舵机对称性与漂移对称性均受检验。
+- **`floor`（俯卧撑 / 仰卧起坐 / 倒地起身 / 前滚翻）**：
+  - 明确主动失稳入地相位、地面多点接触推进相位（如前滚翻在 `150°–180°` 倒立相位用肩俯仰继续负向推地 `-90°→-175°`，且空中切勿剧烈甩髋以免牛顿第三定律产生向后反作用力矩）、以及慢速蓄力起身相位（`700–900 ms`）。
 
 ### 2. 用 `pose-kit.mjs` 参数化合成关键帧
-不要手算 `0..1000` 裸数！写一个轻量动作生成脚本（放在临时 scratch 目录或用户指定输出目录），导入 [pose-kit.mjs](./scripts/pose-kit.mjs) 直接用物理角度编程生成动作：
+不要手算 `0..1000` 裸数！编写轻量生成脚本（放临时 scratch 目录），导入 [pose-kit.mjs](./scripts/pose-kit.mjs) 声明式构造动作：
 
 ```js
 import {
-  standPose, setArm, squatAndLean, shiftWeightToFoot, liftLeg,
-  mirrorPose, autoDuration, writeActionJson,
+  standPose, straightStandPose, shiftWeightToFoot, singleLegPose,
+  appendTransition, appendHold, checkHardwareEnvelope, writeActionJson,
 } from './.agents/skills/tonybot-action-dev/scripts/pose-kit.mjs';
 
-const f0 = standPose();
-// 例：重心左移 -> 右腿前抬 + 左手敬礼 + 右手侧展配重
-const fShift = shiftWeightToFoot(f0, 'left', { shiftDeg: 14, counterTiltDeg: 4 });
-let fPose = liftLeg(fShift, 'right', { hipPitchDeg: -45, kneeDeg: 45, ankleDeg: 0 });
-fPose = setArm(fPose, 'left', { pitchDeg: -110, rollDeg: 25, elbowDeg: -75 });
-fPose = setArm(fPose, 'right', { pitchDeg: -10, rollDeg: -65, elbowDeg: -10 });
+const frames = [{ duration: 420, pose: straightStandPose() }];
+const fShift = shiftWeightToFoot(straightStandPose(), 'left', {
+  supportAnkleRollDeg: 13.5, pushOffDeg: 26.5, squatDeg: -47.0,
+});
+const fBalance = singleLegPose({
+  supportFoot: 'left',
+  supportAnkleRollDeg: 13.5,
+  supportSquatDeg: -47.0,
+  torsoPitchDeg: 40,          // 40° 燕式前倾
+  supportAnkleTrimDeg: 2.0,
+  swing: { hipPitchDeg: 56, kneeDeg: -18, ankleDeg: 46, abductDeg: 4 },
+  supportArm: { pitchDeg: -40, abductDeg: 98, bendDeg: 0 },
+  swingArm:   { pitchDeg: -40, abductDeg: 98, bendDeg: 0 },
+});
+appendTransition(frames, fShift, { duration: 600 });
+appendHold(frames, 200);
+appendTransition(frames, fBalance, { duration: 880 }); // 自动按 HARDWARE_ENVELOPE.maxDelta 防超步拆分
+appendHold(frames, 1200);
+appendTransition(frames, fShift, { duration: 680 });
+appendTransition(frames, standPose(), { duration: 500 });
 
-const frames = [
-  { duration: 500, pose: f0 },
-  { duration: autoDuration(f0, fShift, { minMs: 550 }), pose: fShift },
-  { duration: autoDuration(fShift, fPose, { minMs: 650 }), pose: fPose },
-  { duration: 1200, pose: fPose }, // 保持姿态
-  { duration: autoDuration(fPose, fShift, { minMs: 600 }), pose: fShift },
-  { duration: autoDuration(fShift, f0, { minMs: 550 }), pose: f0 },
-];
-writeActionJson('my_action.json', { name: '原创动作', mode: 'upright', frames });
+console.log('hw:', checkHardwareEnvelope(frames).ok);
+writeActionJson('my_action.json', { name: '原创单脚动作', mode: 'upright', frames });
 ```
 
 **关键运动学法则**：
-1. **`.rob` 帧时长语义**：第 `i` 帧在 `frames[i].duration` ms 内从 `frames[i-1].pose` 线性插值到 `frames[i].pose`。停顿帧只负责保持，下一帧大动作必须独立给足 `duration`（`>= 80 ms`，大跨度 `450–900 ms`）。
-2. **平脚闭链公式**：双脚着地下蹲/前倾时，单腿 `Δhip_pitch + Δknee + Δankle ≈ 0`（`squatAndLean` 自动保证）；前倾补偿重心时可用踝俯仰微调（`±3°~8°`）。
-3. **角速度约束**：腿 `≤ 5.2 rad/s`（`1.24 counts/ms`），臂 `≤ 7.3 rad/s`（`1.74 counts/ms`）；优先用 `autoDuration(..., { safetyFactor: 1.5 })` 留足带载裕量。
-4. **左右对称与镜像**：对称动作直接用 `setArm(pose, 'both', ...)`；非对称动作（如先左后右）直接用 `mirrorPose(pose)` 零误差翻转。
+1. **`.rob` 帧时长语义**：第 `i` 帧在 `frames[i].duration` ms 内从 `frames[i-1].pose` 线性插值到 `frames[i].pose`。停顿帧只负责保持，下一帧大动作必须独立给足 `duration`（`>= 80 ms`，高难单脚过渡 `500–900 ms`）。
+2. **平脚闭链公式**：单/双脚支撑屈膝下蹲时，`Δhip_pitch + Δknee + Δankle = torsoPitchDeg`（`singleLegPose` / `squatAndLean` 自动保持脚底平行地面）。
+3. **硬包络与速度约束**：所有合成函数默认 `clampHardware: true`，`appendTransition` 自动按 `HARDWARE_ENVELOPE.maxDelta` 拆帧并按 `1.24 / 1.74 counts/ms` 估算安全时长（高难平衡建议 `safetyFactor: 1.9..2.2`）。
 
-### 3. Headless Rapier3D 物理闭环仿真与迭代调优
-运行 [sim-action.mjs](./scripts/sim-action.mjs)（在仓库根目录 `bot/` 执行）：
+### 3. Headless Rapier3D 闭环调优与 Sim-to-Real 压力验证
+在仓库根目录 `bot/` 执行 [sim-action.mjs](./scripts/sim-action.mjs)：
 
 ```powershell
-# 验证原创动作并输出逐帧物理诊断（失败时自动指出失稳帧与重心偏移方向）
-node .agents/skills/tonybot-action-dev/scripts/sim-action.mjs path/to/my_action.json --trace
+# 1. 逐帧诊断（必须检查 --trace！确认高难动作关键帧确实单脚离地，无脚跟偷触地）
+node .agents/skills/tonybot-action-dev/scripts/sim-action.mjs path/to/action.json --strict-hardware --trace
 
-# 多轮循环稳定性测试 + 导出标准 ACT-40 .rob
-node .agents/skills/tonybot-action-dev/scripts/sim-action.mjs path/to/my_action.json --loops 2 --out path/to/my_action.rob
+# 2. 完整 6 工况 Sim-to-Real 域随机化压测 + 导出标准 ACT-40 .rob
+node .agents/skills/tonybot-action-dev/scripts/sim-action.mjs path/to/action.json --strict-hardware --sim2real --out custom-actions/action.rob
 
-# 地面/倒地类原创动作
-node .agents/skills/tonybot-action-dev/scripts/sim-action.mjs path/to/floor_action.json --floor --trace --out path/to/floor_action.rob
+# 3. 地面/倒地/滚翻类动作
+node .agents/skills/tonybot-action-dev/scripts/sim-action.mjs path/to/floor.json --floor --strict-hardware --loops 2 --trace --out custom-actions/floor.rob
 ```
 
-**闭环调优策略（根据 `--trace` 输出自动迭代脚本参数直到 `[PASS]`）**：
-- **前栽（`pitch > +25°` / `comZ` 过前）**：减小前倾角、将双臂向后摆动配重、或略调踝俯仰使躯干后仰 `2°–5°`。
-- **后仰（`pitch < -20°` / `comZ` 过后）**：增大屈髋前倾 `3°–8°` 或双臂前伸配重，延长减速帧时长消除惯性后甩。
-- **单脚侧倒（`roll` 偏移过大）**：
-  - 倒向悬空脚一侧 → 支撑侧重心没移够，增大 `shiftDeg`（每次 `+2°`）或延长预备侧移帧到 `600–800 ms`，并加大异侧臂外展配重。
-  - 倒向支撑脚外侧 → 侧移过头，减小 `shiftDeg` 或加大 `counterTiltDeg` 让上身反向微倾。
-- **起身弹跳/后翻（`airborne > 0.1s` 或 `maxComSpeed > 60 cm/s`）**：拆分大跳变帧、将起身帧拉长至 `700–900 ms`，检查是否误用了 `100 ms` 短帧承接大位移。
-- **关节追踪滞后（`maxJointError > 20°`）**：说明角速度或负载过高，提高 `autoDuration` 的 `safetyFactor`（如 `1.6 → 2.2`）。
-- **高级玩法**：可将 `sim-action.mjs --json` 嵌入 Node 优化脚本，对关键参数（如 `shiftDeg`、配重臂角、过渡时长）做 5–15 步参数扫描，自动挑选 `minMarginMm` 最大且 `maxTiltDeg` 最小的最优解。
+**`--sim2real` 6 工况域随机化矩阵（准备上真机前必过）**：
+1. `loop_2x`：连续 2 轮循环，验证零累计漂移与可重复落稳；
+2. `low_friction_0.45`：光滑瓷砖低摩擦地面（贴近实验室实拍地面）；
+3. `soft_servo_80pct`：`stiffnessScale = 0.80, dampingScale = 0.85`，模拟电量下降与齿轮背隙；
+4. `slow_0.75x`：慢速准静态测试，杜绝「靠惯性混过关」的假平衡；
+5. `fast_1.2x`：快速动态测试，检验惯性过冲是否致倒；
+6. `slope_1.5deg`：对角 `1.5°` 倾斜地面重力扰动（`[0.26, -9.81, 0.26]`），检验真实非水平地面容错。
 
-### 4. 编译 ACT-40 `.rob` 与格式/安全检查
-1. 通过 `sim-action.mjs --out <output.rob>` 输出标准 ACT-40 二进制（`16 + frameCount * 248` 字节，自动填充合法帧头与 24 个 filler 槽位）。
-2. 运行结构与通道安全检查：
-   ```powershell
-   cd tools/python
-   python rob_safety.py "<output.rob路径>" --actions-dir "../../python-toolkit/动作"
-   ```
-   - **解读口径**：对于完全原创动作，**硬性底线**是通道范围 `[0, 1000]`、帧数 `≤ 510`、机械限位、舵机速度包络与 **240 Hz Rapier3D 全程不倒**；`rob_safety.py` 中基于旧 14 个官方语义锚点的 `semantic` 类提示仅作参考，若触发须在报告中说明原因并确认无真实结构/物理风险。
+**闭环调优速查**：
+- **前栽（`pitch` 过大）**：减小 `torsoPitchDeg`、增大 `supportAnkleTrimDeg`（`+1°..+4°`）、或将双臂向后摆配重。
+- **后仰（`pitch` 过负）**：略增前倾或将手臂前伸配重，延长减速帧消除惯性回甩。
+- **单脚侧倒向悬空侧（如极限侧踢 `abduct ≥ 45°` 裕度偏低）**：增大 `supportAnkleRollDeg` 至 `14.0°–14.4°`、加入负向 `supportHipRollDeg`（`-6°..-11.5°` 让上身向支撑侧反倾配重），并将支撑侧手臂大幅外展（`abduct = 90°..100°`）。
+- **单脚深蹲出现「伪双脚」触地（`--trace` 蹲底显示 `[r_foot,l_foot]`）**：减小躯干前倾改由前伸双臂配平，同时把摆动腿紧收高抬（`hipPitch = -62°, knee = +88°, ankle = -36°`），重跑 `--trace` 确认全程严格单脚且 `lift >= 6 cm`。
+- **总倾角触发默认 `48°` 跌倒断电**：若为直立高难燕式平衡，将 `torsoPitchDeg` 控在 `38°–43°`（实测总倾角 `~44° < 48°`），即可在工作台默认开启「倒地自动断电」时无缝播放。
 
-### 5. 工作台可视化与动态重心复核
-将生成的 `.rob` 拖入 `packages/tonybot-sim` 工作台（`pnpm dev --host 127.0.0.1 --port 15173`，切 **Rapier3D** 模式），开启「实时参数面板」「动态重心轨迹 & 速度」「重力矢量箭头」，直观检查：
-- 动作姿态是否符合用户审美与意图；
-- 2D 动态重心投影点是否全程稳妥落在支撑多边形内（绿/黄区）；
-- 连续循环播放 2 遍是否衔接自然无漂移摔倒。
+### 4. 编译 ACT-40 `.rob` 与 `rob_safety.py` 复检
+```powershell
+cd tools/python
+python rob_safety.py "../../custom-actions/<动作名>.rob" --actions-dir "../../python-toolkit/动作"
+```
+- **硬性验收线**：`0` 关节范围越界（`joint_range`）、`0` 帧间超速跳变（`joint_delta`）、帧数 `≤ 510`、每帧 `duration ≥ 80 ms`，且 `sim-action.mjs --strict-hardware --sim2real` 全绿。
+- **关于 `semantic` 提示**：`rob_safety.py` 的旧语义分类器仅含 14 个传统站立/格斗锚点，原创单脚体操或滚翻动作触发 `semantic` 类提示属预期现象，需在交付报告中如实注明。
+
+### 5. 工作台可视化与实机 Sim-to-Real 对照诊断
+将 `.rob` 拖入 `packages/tonybot-sim` 工作台（`http://127.0.0.1:15173/`，**Rapier3D** 模式），开启「实时参数面板」「动态重心轨迹 & 速度」「重力矢量箭头」，直观核对 2D CoM 投影点全程稳居支撑脚脚掌内部（绿/黄区）。
+
+**当动作上真机复现时，用实机偏差反向诊断模拟器物理模型**：
+- 若真机在**前踢定格**时前栽，而在**深度燕式**时稳立 → 真机腿部/脚板实际质量比模拟器更重，或真机脚尖摩擦/舵机中位偏前。
+- 若真机在**深度燕式展翼 / 超人前伸**时前栽 → 真机躯干/电池/双臂质心比模拟器更靠前或更重。
+- 若真机在**芭蕾侧踢高举**时向摆动腿侧倒 → 真机髋侧摆（ID5/ID13）存在空程背隙，或真实脚掌宽度/踝侧摆刚度低于模拟器。
+- 若真机在**单脚深蹲起**时蹲底起不来或抖动 → 真机 LX-824HV 满载扭矩/电压低于模拟器 `maxForce` 标定值。
 
 ### 6. 交付清单
-向用户交付时提供：
-1. 生成的 `.rob` 文件路径、帧数、总时长与动作分段说明；
-2. Headless Rapier3D 验证指标（`maxTiltDeg`、`endTiltDeg`、`minMarginMm`、`singleFootSeconds`、`maxJointError`、`loops` 结果）；
-3. `rob_safety.py` 检查摘要；
-4. 明确标注：**物理仿真已验证，真机硬件未实测**。
+向用户交付原创动作时提供：
+1. `.rob` 文件路径、帧数、总时长、动作物理分段与探测的实机物理维度；
+2. Headless Rapier3D 指标（`singleFootSeconds` 左右拆分、`lift` 净抬脚高度、`minMarginMm`、`maxTiltDeg`、`endDriftCm`、`maxJointError`）及 `--sim2real` 6 工况压测结果；
+3. `rob_safety.py` 硬件包络检查摘要；
+4. 明确标注：**物理仿真与域随机化已验证，真机硬件待实测**，并给出真机首测安全建议。
