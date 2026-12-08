@@ -1,0 +1,313 @@
+#!/usr/bin/env node
+/**
+ * Headless Rapier3D physics verifier & ACT-40 .rob compiler for Tonybot actions.
+ *
+ * Usage (from repository root `bot/`):
+ *   node .agents/skills/tonybot-action-dev/scripts/sim-action.mjs <input.json|input.rob> [options]
+ *
+ * Options:
+ *   --floor           Disable cutMotorsOnFall (for push-ups, sit-ups, floor recovery)
+ *   --out <path.rob>  Compile frames into a valid ACT-40 .rob binary
+ *   --trace           Print per-frame physics telemetry summary
+ *   --json            Emit machine-readable JSON report to stdout
+ *   --speed <num>     Playback speed multiplier (default 1)
+ *   --loops <num>     Number of consecutive cycles to simulate (default 1)
+ *   --settle <sec>    Extra post-action settle duration in seconds (default 0.6)
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(SCRIPT_DIR, '../../../..');
+const SIM_ROOT = path.join(REPO_ROOT, 'packages/tonybot-sim');
+
+function parseArgs(argv) {
+  const opts = {
+    input: null,
+    floor: false,
+    out: null,
+    trace: false,
+    json: false,
+    speed: 1,
+    loops: 1,
+    settle: 0.6,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--floor') opts.floor = true;
+    else if (arg === '--trace') opts.trace = true;
+    else if (arg === '--json') opts.json = true;
+    else if (arg === '--out') opts.out = argv[++i];
+    else if (arg === '--speed') opts.speed = Number(argv[++i]);
+    else if (arg === '--loops') opts.loops = Math.max(1, Math.round(Number(argv[++i])));
+    else if (arg === '--settle') opts.settle = Number(argv[++i]);
+    else if (!arg.startsWith('--') && !opts.input) opts.input = arg;
+    else throw new Error(`Unknown argument: ${arg}`);
+  }
+  if (!opts.input) {
+    throw new Error('Usage: sim-action.mjs <input.json|input.rob> [--floor] [--out file.rob] [--trace] [--json]');
+  }
+  return opts;
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const inputPath = path.resolve(opts.input);
+
+  const viteEntry = pathToFileURL(path.join(SIM_ROOT, 'node_modules/vite/dist/node/index.js')).href;
+  const { createServer } = await import(viteEntry);
+  const server = await createServer({
+    root: SIM_ROOT,
+    server: { middlewareMode: true },
+    logLevel: 'error',
+    optimizeDeps: { noDiscovery: true },
+  });
+
+  try {
+    const configMod = await server.ssrLoadModule('/src/config.ts');
+    const robMod = await server.ssrLoadModule('/src/robParser.ts');
+    const timelineMod = await server.ssrLoadModule('/src/timeline.ts');
+    const engineMod = await server.ssrLoadModule('/src/physics/rapierEngine.ts');
+
+    const { STAND_POSE, SERVO_LAYOUT, poseToJointAngles, VISUAL_SIGN_BY_JOINT } = configMod;
+    const { parseRobFile, buildRobBytes } = robMod;
+    const { PoseTimeline } = timelineMod;
+    const { TonybotPhysicsEngine, FIXED_DT } = engineMod;
+
+    // 1. Load frames from .rob or .json
+    let name = path.basename(inputPath);
+    let frames;
+    let isFloor = opts.floor;
+    if (inputPath.toLowerCase().endsWith('.rob')) {
+      const parsed = parseRobFile(fs.readFileSync(inputPath));
+      frames = parsed.frames.map((f) => ({ duration: f.durationMs ?? f.duration, pose: [...f.pose] }));
+    } else {
+      const raw = JSON.parse(fs.readFileSync(inputPath, 'utf8'));
+      name = raw.name ?? name;
+      if (raw.mode === 'floor' || raw.category === 'floor') isFloor = true;
+      if (!Array.isArray(raw.frames) || raw.frames.length === 0) {
+        throw new Error('JSON must contain a non-empty `frames` array');
+      }
+      frames = raw.frames.map((f, idx) => {
+        const dur = Number(f.durationMs ?? f.duration);
+        if (!Number.isFinite(dur) || dur <= 0) throw new Error(`Invalid duration at frame ${idx}`);
+        if (!Array.isArray(f.pose) || f.pose.length !== 16) {
+          throw new Error(`Frame ${idx} pose must have exactly 16 numbers`);
+        }
+        return { duration: Math.round(dur), pose: f.pose.map((v) => Math.round(Number(v))) };
+      });
+    }
+
+    // 2. Static kinematic & envelope pre-checks
+    const warnings = [];
+    const staticErrors = [];
+    if (frames.length > 510) staticErrors.push(`Frame count ${frames.length} exceeds ACT-40 limit 510`);
+
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i];
+      if (f.duration < 80) warnings.push(`f${i}: duration ${f.duration}ms < 80ms minimum dynamic frame`);
+      const angles = poseToJointAngles(f.pose);
+      for (const servo of SERVO_LAYOUT) {
+        const rawVal = f.pose[servo.channel];
+        if (rawVal < 0 || rawVal > 1000) {
+          staticErrors.push(`f${i} ID${servo.id} (${servo.joint}): raw ${rawVal} outside [0, 1000]`);
+        }
+        const motorRad = angles[servo.joint] * VISUAL_SIGN_BY_JOINT[servo.joint];
+        if (motorRad < servo.limitsRad[0] - 1e-4 || motorRad > servo.limitsRad[1] + 1e-4) {
+          staticErrors.push(
+            `f${i} ID${servo.id} (${servo.joint}): motor ${(motorRad * 180 / Math.PI).toFixed(1)}° exceeds limit ` +
+            `[${(servo.limitsRad[0] * 180 / Math.PI).toFixed(0)}°, ${(servo.limitsRad[1] * 180 / Math.PI).toFixed(0)}°]`
+          );
+        }
+        const prevPose = i === 0 ? STAND_POSE : frames[i - 1].pose;
+        const delta = Math.abs(rawVal - prevPose[servo.channel]);
+        const rateLimit = servo.group.includes('arm') ? 1.74 : 1.24; // counts/ms rated no-load
+        if (f.duration > 0 && delta / f.duration > rateLimit) {
+          warnings.push(
+            `f${i} ID${servo.id} (${servo.joint}): Δ${delta} in ${f.duration}ms ` +
+            `(${(delta / f.duration).toFixed(2)} counts/ms > rated ${rateLimit})`
+          );
+        }
+      }
+    }
+
+    // 3. Headless Rapier3D physics simulation
+    const engine = await TonybotPhysicsEngine.create({
+      fallDetection: { maxTiltDeg: 48, minTorsoHeightMeters: 0.14, cutMotorsOnFall: !isFloor },
+    });
+    const frameTrace = [];
+    let summary;
+
+    try {
+      engine.setTargetPose(STAND_POSE);
+      for (let i = 0; i < Math.round(0.5 / FIXED_DT); i++) engine.step(FIXED_DT);
+
+      const timeline = new PoseTimeline(frames, {
+        loop: opts.loops > 1,
+        speed: opts.speed,
+        initialPose: STAND_POSE,
+      });
+      const cycleSeconds = timeline.durationSeconds / opts.speed;
+      const runSeconds = cycleSeconds * opts.loops;
+      const totalSteps = Math.ceil((runSeconds + opts.settle) / FIXED_DT);
+
+      const frameEnds = [];
+      let acc = 0;
+      for (const f of frames) { acc += (f.duration / 1000) / opts.speed; frameEnds.push(acc); }
+      let nextFrameIdx = 0;
+
+      let maxTiltDeg = 0;
+      let maxPitchDeg = -Infinity;
+      let minPitchDeg = Infinity;
+      let minMarginMm = Infinity;
+      let maxComYCm = 0;
+      let maxSpeedCmS = 0;
+      let airborneSeconds = 0;
+      let singleFootSeconds = 0;
+      let everFallen = false;
+      let firstFallTime = null;
+      let firstFallFrame = null;
+      let maxJointError = { servoId: 1, joint: 'r_ankle_roll', errorDeg: 0, time: 0 };
+
+      for (let step = 0; step < totalSteps; step++) {
+        const t = step * FIXED_DT;
+        const pose = t <= runSeconds ? timeline.update(FIXED_DT) : frames[frames.length - 1].pose;
+        engine.setTargetPose(pose);
+        const tel = engine.step(FIXED_DT);
+
+        maxTiltDeg = Math.max(maxTiltDeg, tel.torsoTiltDeg);
+        maxPitchDeg = Math.max(maxPitchDeg, tel.torsoPitchDeg);
+        minPitchDeg = Math.min(minPitchDeg, tel.torsoPitchDeg);
+        minMarginMm = Math.min(minMarginMm, tel.stability.stabilityMarginMeters * 1000);
+        maxComYCm = Math.max(maxComYCm, tel.stability.com[1] * 100);
+        maxSpeedCmS = Math.max(maxSpeedCmS, Math.hypot(...tel.comVelocity) * 100);
+        if (tel.feetGrounded.length === 0) airborneSeconds += FIXED_DT;
+        else if (tel.feetGrounded.length === 1) singleFootSeconds += FIXED_DT;
+        if (tel.fallen && !everFallen) {
+          everFallen = true;
+          firstFallTime = Number(t.toFixed(2));
+          firstFallFrame = timeline.currentFrameIndex;
+        }
+        if (Math.abs(tel.maxJointError.errorDeg) > Math.abs(maxJointError.errorDeg)) {
+          maxJointError = {
+            ...tel.maxJointError,
+            errorDeg: Number(tel.maxJointError.errorDeg.toFixed(1)),
+            time: Number(t.toFixed(2)),
+          };
+        }
+
+        if (nextFrameIdx < frameEnds.length && t >= frameEnds[nextFrameIdx] - 1e-6) {
+          const i = nextFrameIdx++;
+          frameTrace.push({
+            frame: i,
+            timeSec: Number(t.toFixed(2)),
+            pitchDeg: Number(tel.torsoPitchDeg.toFixed(1)),
+            rollDeg: Number(tel.torsoRollDeg.toFixed(1)),
+            tiltDeg: Number(tel.torsoTiltDeg.toFixed(1)),
+            torsoHCm: Number((tel.torsoHeightMeters * 100).toFixed(1)),
+            comCm: tel.stability.com.map((v) => Number((v * 100).toFixed(1))),
+            marginMm: Number((tel.stability.stabilityMarginMeters * 1000).toFixed(1)),
+            feet: tel.feetGrounded,
+            fallen: tel.fallen,
+          });
+        }
+      }
+
+      const end = engine.getTelemetry();
+      const finite = engine.getBodyTransforms().every(
+        (b) => b.position.every(Number.isFinite) && b.quaternion.every(Number.isFinite),
+      );
+      const passed = finite
+        && staticErrors.length === 0
+        && !end.fallen
+        && end.feetGrounded.length === 2
+        && end.torsoTiltDeg < 10
+        && (isFloor || !everFallen);
+
+      summary = {
+        name,
+        mode: isFloor ? 'floor' : 'upright',
+        frameCount: frames.length,
+        totalDurationMs: frames.reduce((s, f) => s + f.duration, 0),
+        passed,
+        finite,
+        staticErrors,
+        warnings,
+        metrics: {
+          maxTiltDeg: Number(maxTiltDeg.toFixed(1)),
+          pitchRangeDeg: [Number(minPitchDeg.toFixed(1)), Number(maxPitchDeg.toFixed(1))],
+          endTiltDeg: Number(end.torsoTiltDeg.toFixed(1)),
+          endPitchDeg: Number(end.torsoPitchDeg.toFixed(1)),
+          endFeet: end.feetGrounded,
+          endFallen: end.fallen,
+          everFallen,
+          firstFallTime,
+          firstFallFrame,
+          minMarginMm: Number(minMarginMm.toFixed(1)),
+          maxComYCm: Number(maxComYCm.toFixed(1)),
+          maxComSpeedCmS: Number(maxSpeedCmS.toFixed(1)),
+          airborneSeconds: Number(airborneSeconds.toFixed(2)),
+          singleFootSeconds: Number(singleFootSeconds.toFixed(2)),
+          maxJointError,
+        },
+        ...(opts.trace ? { trace: frameTrace } : {}),
+      };
+    } finally {
+      engine.dispose();
+    }
+
+    // 4. Optional ACT-40 .rob binary output
+    if (opts.out) {
+      const outPath = path.resolve(opts.out);
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      const bytes = buildRobBytes(frames);
+      fs.writeFileSync(outPath, bytes);
+      summary.outputRob = outPath;
+      summary.outputBytes = bytes.length;
+    }
+
+    if (opts.json) {
+      console.log(JSON.stringify(summary, null, 2));
+    } else {
+      const m = summary.metrics;
+      console.log(`[${summary.passed ? 'PASS' : 'FAIL'}] ${summary.name} (${summary.mode}, ${summary.frameCount}f, ${summary.totalDurationMs}ms)`);
+      console.log(`  endTilt=${m.endTiltDeg}° endPitch=${m.endPitchDeg}° endFeet=[${m.endFeet.join(',')}] endFallen=${m.endFallen}`);
+      console.log(`  maxTilt=${m.maxTiltDeg}° pitchRange=[${m.pitchRangeDeg[0]}°, ${m.pitchRangeDeg[1]}°] minMargin=${m.minMarginMm}mm`);
+      console.log(`  maxComY=${m.maxComYCm}cm maxSpeed=${m.maxComSpeedCmS}cm/s singleFoot=${m.singleFootSeconds}s airborne=${m.airborneSeconds}s`);
+      console.log(`  maxJointError=ID${m.maxJointError.servoId}(${m.maxJointError.joint}) ${m.maxJointError.errorDeg}° @${m.maxJointError.time}s`);
+      if (m.everFallen) console.log(`  firstFall=@${m.firstFallTime}s (f${m.firstFallFrame})`);
+      if (summary.staticErrors.length) {
+        console.log('  STATIC ERRORS:');
+        for (const err of summary.staticErrors) console.log(`    - ${err}`);
+      }
+      if (summary.warnings.length) {
+        console.log(`  WARNINGS (${summary.warnings.length}):`);
+        for (const w of summary.warnings.slice(0, 8)) console.log(`    - ${w}`);
+        if (summary.warnings.length > 8) console.log(`    ... +${summary.warnings.length - 8} more`);
+      }
+      if (summary.outputRob) {
+        console.log(`  WROTE .rob: ${summary.outputRob} (${summary.outputBytes} bytes)`);
+      }
+      if (opts.trace) {
+        console.log('  FRAME TRACE:');
+        for (const row of frameTrace) {
+          console.log(
+            `    f${String(row.frame).padStart(2, '0')} t=${row.timeSec.toFixed(2)}s ` +
+            `tilt=${row.tiltDeg.toFixed(1).padStart(5)}° P=${row.pitchDeg.toFixed(1).padStart(6)}° R=${row.rollDeg.toFixed(1).padStart(5)}° ` +
+            `H=${row.torsoHCm.toFixed(1).padStart(4)}cm margin=${row.marginMm.toFixed(1).padStart(6)}mm feet=[${row.feet.join(',')}]`
+          );
+        }
+      }
+    }
+
+    process.exitCode = summary.passed ? 0 : 1;
+  } finally {
+    await server.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exitCode = 2;
+});
