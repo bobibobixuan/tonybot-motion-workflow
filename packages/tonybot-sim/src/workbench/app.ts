@@ -60,36 +60,54 @@ const SERVO_GROUPS: { title: string; isRight: boolean; ids: number[] }[] = [
 const TEMPLATE = `
 <div class="app">
   <header class="toolbar">
-    <div class="brand">TONYBOT <span>SIM LAB</span><small>v0.2.0</small></div>
+    <div class="brand">TONYBOT <span>SIM</span></div>
     <div class="segmented" id="mode-switch">
       <button type="button" data-mode="fk" class="active">FK 运动学</button>
       <button type="button" data-mode="physics">Rapier3D 物理</button>
     </div>
     <div class="toolbar-divider"></div>
     <div class="toolbar-group">
-      <button type="button" class="chip active" id="toggle-overlay">CoM/支撑面</button>
+      <button type="button" class="chip active" id="toggle-overlay">CoM</button>
       <button type="button" class="chip" id="toggle-labels">舵机 ID</button>
-      <button type="button" class="chip active" id="toggle-grid">参考网格</button>
+      <button type="button" class="chip active" id="toggle-grid">网格</button>
       <button type="button" class="chip active" id="toggle-fk-align" title="FK 模式：支撑脚平贴地面 / 躯干锁定竖直">支撑脚贴平</button>
-      <button type="button" class="chip" id="toggle-theme">切换亮色</button>
-      <button type="button" class="chip" id="reset-view">重置视角</button>
-    </div>
-    <div class="toolbar-divider"></div>
-    <div class="toolbar-group">
-      <button type="button" id="reset-stand">复位站立</button>
-      <button type="button" id="push-front">前推测试</button>
-      <button type="button" id="push-side">侧推测试</button>
     </div>
     <div class="spacer"></div>
-    <div class="status-dot" id="status-dot"></div>
-    <span id="scene-status" style="color:var(--muted);font-size:11px">模型加载中…</span>
+    <div class="status-pill">
+      <span class="status-dot" id="status-dot"></span>
+      <span id="scene-status">模型加载中…</span>
+    </div>
+    <div class="toolbar-group">
+      <button type="button" class="chip" id="reset-stand">复位站立</button>
+      <button type="button" class="chip" id="reset-view">重置视角</button>
+      <button type="button" class="chip" id="toggle-theme">亮色</button>
+      <button type="button" class="chip active" id="toggle-right-panel" title="展开/收起右侧参数面板">面板</button>
+    </div>
   </header>
 
-  <div class="workspace">
-    <aside class="sidebar">
-      <section class="panel">
-        <h2>.rob 动作导入</h2>
-        <div class="panel-body">
+  <div class="workspace" id="workspace">
+    <aside class="sidebar sidebar-left" id="left-drop-target">
+      <div class="sidebar-tabs" id="left-tabbar">
+        <button type="button" data-left-tab="library" class="active" id="library-title">动作库</button>
+        <button type="button" data-left-tab="presets">姿态 / 导入</button>
+        <button type="button" class="icon-btn" id="quick-import" title="导入本地 .rob 动作文件">+ .rob</button>
+      </div>
+      <div class="sidebar-body">
+        <div class="tab-page no-scroll active" id="left-tab-library">
+          <div class="library-toolbar">
+            <div class="library-row">
+              <input type="search" id="action-search" placeholder="搜索动作名称或编号…" />
+            </div>
+            <div class="library-row">
+              <select id="category-select"><option value="">全部分类</option></select>
+            </div>
+          </div>
+          <div class="action-list" id="action-list"></div>
+        </div>
+        <div class="tab-page" id="left-tab-presets">
+          <div class="section-label">常用标定姿态</div>
+          <div class="preset-grid" id="preset-grid"></div>
+          <div class="section-label">.ROB 动作导入</div>
           <div class="dropzone" id="dropzone">
             <strong>拖入 .rob 文件</strong>
             <span>或点击选择 · ACT-40 / EYPT 实时解析</span>
@@ -97,50 +115,39 @@ const TEMPLATE = `
           </div>
           <div class="file-info" id="file-info"></div>
         </div>
-      </section>
-      <section class="panel">
-        <h2>常用标定姿态</h2>
-        <div class="panel-body"><div class="preset-grid" id="preset-grid"></div></div>
-      </section>
-      <section class="panel">
-        <h2 id="library-title">官方动作库</h2>
-        <div class="panel-body">
-          <div class="library-row">
-            <select id="category-select"><option value="">全部分类</option></select>
-            <input type="search" id="action-search" placeholder="搜索动作名称…" />
-          </div>
-          <div class="action-list" id="action-list"></div>
-        </div>
-      </section>
+      </div>
     </aside>
 
     <main class="stage">
       <div class="viewport" id="viewport"></div>
       <div class="hud">
-        <div class="hud-title">物理遥测 <span id="hud-mode">FK MODE</span></div>
-        <div class="hud-row"><span>Tilt / 倾角</span><b id="hud-tilt">--</b></div>
-        <div class="hud-row"><span>Pitch / Roll</span><b id="hud-pr">--</b></div>
-        <div class="hud-row"><span>脚接地 L / R</span>
+        <span class="hud-mode-tag" id="hud-mode">FK</span>
+        <span class="badge warn" id="hud-badge">待机</span>
+        <span class="hud-sep"></span>
+        <span class="hud-item">倾角 <b id="hud-tilt">--</b></span>
+        <span class="hud-item">P/R <b id="hud-pr">--</b></span>
+        <span class="hud-sep"></span>
+        <span class="hud-item">
           <span class="lamps">
             <span class="lamp" id="lamp-l"><i></i>L</span>
             <span class="lamp" id="lamp-r"><i></i>R</span>
           </span>
-        </div>
-        <div class="hud-row"><span>支撑状态</span><b id="hud-support">--</b></div>
-        <div class="hud-row"><span>CoM (cm)</span><b id="hud-com">--</b></div>
-        <div class="hud-row"><span>稳定裕度</span><b id="hud-margin">--</b></div>
-        <div class="hud-row"><span>状态</span><span class="badge warn" id="hud-badge">待机</span></div>
-        <div class="hud-footnote">物理仿真参考 · 非实机安全认证</div>
+          <b id="hud-support">--</b>
+        </span>
+        <span class="hud-sep"></span>
+        <span class="hud-item">裕度 <b id="hud-margin">--</b></span>
+        <span class="hud-item">CoM <b id="hud-com">--</b></span>
       </div>
+      <div class="stage-note">物理仿真参考 · 非实机安全认证</div>
       <div class="player">
-        <button type="button" id="play">播放</button>
-        <button type="button" id="restart">从头播放</button>
+        <button type="button" class="primary" id="play">播放</button>
+        <button type="button" id="restart" title="从头播放">重播</button>
         <div class="timeline">
+          <span class="time-readout" id="time-now">0.0s</span>
           <input type="range" id="timeline" min="0" max="1000" step="1" value="0" />
-          <div class="time-labels"><span id="time-now">0.0 s</span><span id="time-total">0.0 s</span></div>
+          <span class="time-readout" id="time-total">0.0s</span>
         </div>
         <div class="speed-group" id="speed-group">
-          <button type="button" data-speed="0.25">0.25x</button>
           <button type="button" data-speed="0.5">0.5x</button>
           <button type="button" data-speed="1" class="active">1x</button>
           <button type="button" data-speed="1.5">1.5x</button>
@@ -150,44 +157,62 @@ const TEMPLATE = `
       </div>
     </main>
 
-    <aside class="sidebar">
-      <div class="tabbar">
+    <aside class="sidebar sidebar-right">
+      <div class="sidebar-tabs tabbar">
         <button type="button" data-tab="servos" class="active">16 路舵机</button>
         <button type="button" data-tab="physics">物理标定</button>
       </div>
-      <div class="tabs-body">
+      <div class="sidebar-body">
         <div class="tab-page active" id="tab-servos">
           <div id="servo-groups"></div>
-          <button type="button" class="full-width" id="zero-all">全部归零（立正）</button>
         </div>
         <div class="tab-page" id="tab-physics">
-          <div class="tune-row">
-            <div class="tune-head"><span>重力加速度</span><b id="val-gravity">-9.81 m/s²</b></div>
-            <input type="range" id="tune-gravity" min="-20" max="0" step="0.01" value="-9.81" />
+          <div class="card">
+            <div class="card-title">外力扰动测试</div>
+            <div class="btn-row">
+              <button type="button" id="push-front">前推测试</button>
+              <button type="button" id="push-side">侧推测试</button>
+            </div>
+            <div class="tune-row">
+              <div class="tune-head"><span>冲量大小</span><b id="val-push">1.5 N·s</b></div>
+              <input type="range" id="tune-push" min="0.2" max="3" step="0.1" value="1.5" />
+            </div>
           </div>
-          <div class="tune-row">
-            <div class="tune-head"><span>地面摩擦</span><b id="val-friction">0.95</b></div>
-            <input type="range" id="tune-friction" min="0.05" max="1.5" step="0.05" value="0.95" />
-            <div class="tune-hint">调到 0.05 可验证冰面打滑</div>
+
+          <div class="card">
+            <div class="card-title">环境与接触</div>
+            <div class="tune-row">
+              <div class="tune-head"><span>重力加速度</span><b id="val-gravity">-9.81 m/s²</b></div>
+              <input type="range" id="tune-gravity" min="-20" max="0" step="0.01" value="-9.81" />
+            </div>
+            <div class="tune-row">
+              <div class="tune-head"><span>地面摩擦</span><b id="val-friction">0.95</b></div>
+              <input type="range" id="tune-friction" min="0.05" max="1.5" step="0.05" value="0.95" />
+              <div class="tune-hint">调到 0.05 可验证冰面打滑</div>
+            </div>
           </div>
-          <div class="tune-row">
-            <div class="tune-head"><span>PD 刚度倍率</span><b id="val-stiffness">1.00×</b></div>
-            <input type="range" id="tune-stiffness" min="0.2" max="2.5" step="0.05" value="1" />
+
+          <div class="card">
+            <div class="card-title">伺服动力学</div>
+            <div class="tune-row">
+              <div class="tune-head"><span>PD 刚度倍率</span><b id="val-stiffness">1.00×</b></div>
+              <input type="range" id="tune-stiffness" min="0.2" max="2.5" step="0.05" value="1" />
+            </div>
+            <div class="tune-row">
+              <div class="tune-head"><span>PD 阻尼倍率</span><b id="val-damping">1.00×</b></div>
+              <input type="range" id="tune-damping" min="0.2" max="2.5" step="0.05" value="1" />
+            </div>
+            <label class="checkbox-row"><input type="checkbox" id="cut-motors" checked />倒地自动断电</label>
+            <label class="checkbox-row"><input type="checkbox" id="servo-hold" />伺服保持（闭环姿态补偿）</label>
+            <div class="section-note">默认关闭；常规官方动作（含「17号大鹏展翅」）在纯开环物理下即可稳定完成。</div>
           </div>
-          <div class="tune-row">
-            <div class="tune-head"><span>PD 阻尼倍率</span><b id="val-damping">1.00×</b></div>
-            <input type="range" id="tune-damping" min="0.2" max="2.5" step="0.05" value="1" />
-          </div>
-          <div class="tune-row">
-            <div class="tune-head"><span>前推 / 侧推冲量</span><b id="val-push">1.5 N·s</b></div>
-            <input type="range" id="tune-push" min="0.2" max="3" step="0.1" value="1.5" />
-          </div>
-          <label class="checkbox-row"><input type="checkbox" id="cut-motors" checked />倒地自动断电</label>
-          <label class="checkbox-row"><input type="checkbox" id="servo-hold" />伺服保持（闭环姿态补偿）</label>
-          <div class="section-note">伺服保持：按躯干倾角与质心偏移闭环微调踝/髋目标角，用于抗外力扰动实验。默认关闭；常规官方动作（含「17号大鹏展翅」单脚站立）在开环物理下即可稳定完成。</div>
+
           <button type="button" class="full-width" id="export-physics">导出当前 physics.json</button>
-          <div class="section-note">当前基线与 <code>data/physics.json</code> 一致（version ${DEFAULT_PHYSICS_CONFIG.version}，${DEFAULT_PHYSICS_CONFIG.bodies.length} 刚体 / ${DEFAULT_PHYSICS_CONFIG.joints.length} 关节）。导出结果可直接用于实机标定迭代。</div>
+          <div class="section-note">基线 v${DEFAULT_PHYSICS_CONFIG.version} · ${DEFAULT_PHYSICS_CONFIG.bodies.length} 刚体 / ${DEFAULT_PHYSICS_CONFIG.joints.length} 关节 · 1.5 kg</div>
         </div>
+      </div>
+      <div class="sticky-footer" id="servo-footer">
+        <button type="button" class="full-width" id="zero-all">全部归零（立正）</button>
       </div>
     </aside>
   </div>
@@ -298,25 +323,27 @@ export function mountWorkbench(root: HTMLElement): void {
   /* ---------- servo sliders ---------- */
   const servoGroups = el<HTMLElement>(root, '#servo-groups');
   servoGroups.innerHTML = SERVO_GROUPS.map((group) => `
-    <div class="group-title ${group.isRight ? 'r' : ''}">${group.title}</div>
-    ${group.ids.map((id) => {
-      const servo = SERVO_LAYOUT[id - 1];
-      const value = currentPose[servo.channel];
-      return `<div class="servo-row">
-        <label title="${servo.motionZh}">ID${id} · ${servo.labelZh}</label>
-        <input type="range" min="0" max="1000" step="1" value="${value}" data-ch="${servo.channel}" />
-        <span class="value" data-val="${id}">${value}</span>
-        <div class="servo-meta">
-          <span data-deg="${id}">${formatServoAngle(servo.channel, value)}</span>
-          <span class="err" data-err="${id}"></span>
-        </div>
-      </div>`;
-    }).join('')}
+    <details class="servo-group ${group.isRight ? 'r' : ''}" open>
+      <summary>${group.title}</summary>
+      <div class="servo-list">
+        ${group.ids.map((id) => {
+          const servo = SERVO_LAYOUT[id - 1];
+          const value = currentPose[servo.channel];
+          return `<div class="servo-row">
+            <label title="ID${id} ${servo.labelZh}：${servo.motionZh}">ID${id} ${servo.labelZh.replace(/轴$/, '')}</label>
+            <input type="range" min="0" max="1000" step="1" value="${value}" data-ch="${servo.channel}" />
+            <span class="value" data-val="${id}">${value}</span>
+            <div class="servo-meta">
+              <span data-deg="${id}">${formatServoAngle(servo.channel, value)}</span>
+              <span class="err" data-err="${id}"></span>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </details>
   `).join('');
-  for (const [id, node] of [
-    ...servoGroups.querySelectorAll<HTMLElement>('[data-err]'),
-  ].entries()) {
-    errorNodes.set(id + 1, node);
+  for (const node of servoGroups.querySelectorAll<HTMLElement>('[data-err]')) {
+    errorNodes.set(Number(node.dataset.err), node);
   }
 
   function updateServoReadouts(): void {
@@ -353,8 +380,8 @@ export function mountWorkbench(root: HTMLElement): void {
 
   function updateTimelineUi(): void {
     timelineInput.value = String(Math.round(timeline.progress * 1000));
-    timeNow.textContent = `${timeline.time.toFixed(1)} s`;
-    timeTotal.textContent = `${timeline.durationSeconds.toFixed(1)} s`;
+    timeNow.textContent = `${timeline.time.toFixed(1)}s`;
+    timeTotal.textContent = `${timeline.durationSeconds.toFixed(1)}s`;
   }
 
   function applyPose(pose: Pose): void {
@@ -447,7 +474,14 @@ export function mountWorkbench(root: HTMLElement): void {
     lightTheme = !lightTheme;
     document.documentElement.dataset.theme = lightTheme ? 'light' : 'dark';
     scene.applyTheme(lightTheme);
-    (event.currentTarget as HTMLElement).textContent = lightTheme ? '切换暗色' : '切换亮色';
+    (event.currentTarget as HTMLElement).textContent = lightTheme ? '暗色' : '亮色';
+  });
+  const workspaceEl = el<HTMLElement>(root, '#workspace');
+  const toggleRightButton = el<HTMLButtonElement>(root, '#toggle-right-panel');
+  toggleRightButton.addEventListener('click', () => {
+    const collapsed = workspaceEl.classList.toggle('right-collapsed');
+    toggleRightButton.classList.toggle('active', !collapsed);
+    requestAnimationFrame(() => scene.resize());
   });
   el<HTMLElement>(root, '#reset-view').addEventListener('click', () => scene.resetView());
   el<HTMLElement>(root, '#reset-stand').addEventListener('click', () => {
@@ -534,7 +568,7 @@ export function mountWorkbench(root: HTMLElement): void {
     fetch('/tonybot-data/official-actions/categories.json').then((r) => r.json() as Promise<CategoryIndex>),
   ]).then(([index, categories]) => {
     actions = index.actions;
-    el<HTMLElement>(root, '#library-title').textContent = `官方动作库 (${index.total})`;
+    el<HTMLElement>(root, '#library-title').textContent = `动作库 (${index.total})`;
     categorySelect.innerHTML = '<option value="">全部分类</option>' + categories.categories
       .map((category) => `<option value="${category.key}">${category.name} (${categories.counts?.[category.key] ?? ''})</option>`)
       .join('');
@@ -562,6 +596,7 @@ export function mountWorkbench(root: HTMLElement): void {
     }
   }
   dropzone.addEventListener('click', () => fileInput.click());
+  el<HTMLElement>(root, '#quick-import').addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', () => {
     if (fileInput.files?.[0]) void handleRobFile(fileInput.files[0]);
   });
@@ -621,15 +656,28 @@ export function mountWorkbench(root: HTMLElement): void {
   });
 
   /* ---------- tabs ---------- */
+  el<HTMLElement>(root, '#left-tabbar').addEventListener('click', (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-left-tab]');
+    if (!button) return;
+    for (const item of root.querySelectorAll<HTMLButtonElement>('#left-tabbar button[data-left-tab]')) {
+      item.classList.toggle('active', item === button);
+    }
+    for (const page of root.querySelectorAll<HTMLElement>('[id^="left-tab-"]')) {
+      page.classList.toggle('active', page.id === `left-tab-${button.dataset.leftTab}`);
+    }
+  });
+
+  const servoFooter = el<HTMLElement>(root, '#servo-footer');
   root.querySelector<HTMLElement>('.tabbar')!.addEventListener('click', (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-tab]');
     if (!button) return;
     for (const item of root.querySelectorAll<HTMLButtonElement>('.tabbar button')) {
       item.classList.toggle('active', item === button);
     }
-    for (const page of root.querySelectorAll<HTMLElement>('.tab-page')) {
+    for (const page of root.querySelectorAll<HTMLElement>('.sidebar-right .tab-page')) {
       page.classList.toggle('active', page.id === `tab-${button.dataset.tab}`);
     }
+    servoFooter.style.display = button.dataset.tab === 'servos' ? '' : 'none';
   });
 
   updateServoReadouts();
