@@ -26,13 +26,15 @@ import {
 import { TonybotPhysicsEngine } from '../physics/rapierEngine.ts';
 import { analyzeStability, type StabilityBodyState } from '../physics/stability.ts';
 import { computeSupportFootAlignment, type FootGroundState, type FkGroundAlignMode } from './fkGroundAlign.ts';
-import { PhysicsOverlay } from './physicsOverlay.ts';
+import { PhysicsOverlay, type OverlayLayers } from './physicsOverlay.ts';
 import type {
+  BodyTransform,
   PhysicsConfig,
   PhysicsConfigPatch,
   PhysicsTelemetry,
   Pose,
   SimMode,
+  StabilityReport,
   Vec3,
 } from '../types.ts';
 
@@ -58,6 +60,7 @@ export interface TonybotSceneOptions {
   physicsConfig?: Partial<PhysicsConfig>;
   onLoadStateChange?: (state: TonybotLoadState) => void;
   onTelemetry?: (telemetry: PhysicsTelemetry | null) => void;
+  onFkStability?: (report: StabilityReport) => void;
 }
 
 function mergeConfigPatch(
@@ -99,6 +102,7 @@ export class TonybotScene {
   private readonly keyLight: THREE.DirectionalLight;
   private readonly onLoadStateChange?: (state: TonybotLoadState) => void;
   private readonly onTelemetry?: (telemetry: PhysicsTelemetry | null) => void;
+  private readonly onFkStability?: (report: StabilityReport) => void;
 
   private rig?: TonybotGlbRig;
   private readonly labels: THREE.Sprite[] = [];
@@ -133,6 +137,7 @@ export class TonybotScene {
     this.physicsConfig = options.physicsConfig ?? {};
     this.onLoadStateChange = options.onLoadStateChange;
     this.onTelemetry = options.onTelemetry;
+    this.onFkStability = options.onFkStability;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -276,6 +281,7 @@ export class TonybotScene {
   setMode(mode: SimMode): void {
     if (mode === this.mode) return;
     this.mode = mode;
+    this.overlay.clearTrail();
     if (mode === 'physics') {
       this.ensurePhysicsEngine();
     } else {
@@ -303,6 +309,7 @@ export class TonybotScene {
     const next = pose ?? this.currentPose;
     this.currentPose = next;
     this.physicsPose = next;
+    this.overlay.clearTrail();
     if (this.engine) this.engine.reset(next);
     else this.ensurePhysicsEngine();
   }
@@ -337,6 +344,15 @@ export class TonybotScene {
   togglePhysicsOverlay(): boolean {
     this.overlay.setVisible(!this.overlay.visible);
     return this.overlay.visible;
+  }
+
+  setOverlayLayers(layers: OverlayLayers): void {
+    this.overlay.setLayers(layers);
+    if (this.mode === 'fk' && !this.disposed) this.updateFkStability();
+  }
+
+  clearOverlayTrail(): void {
+    this.overlay.clearTrail();
   }
 
   applyTheme(isLight: boolean): void {
@@ -431,7 +447,7 @@ export class TonybotScene {
     const minFootY = Math.min(rig.probes.r_foot.minWorldY(), rig.probes.l_foot.minWorldY());
     rig.root.position.y = -minFootY + 0.02;
     rig.root.updateMatrixWorld(true);
-    if (this.overlay.visible) this.updateFkStability();
+    this.updateFkStability();
   }
 
   /** Quasi-static CoM/support polygon derived from the GLB FK hierarchy. */
@@ -439,25 +455,31 @@ export class TonybotScene {
     const rig = this.rig;
     if (!rig) return;
     const states: StabilityBodyState[] = [];
+    const bodyTransforms: BodyTransform[] = [];
     for (const def of DEFAULT_PHYSICS_CONFIG.bodies) {
       if (!def.glbFrameNode) continue; // transition carriers have no GLB node
       const node = rig.root.getObjectByName(def.glbFrameNode);
       if (!node) continue;
       node.getWorldPosition(this.scratchVec);
       node.getWorldQuaternion(this.scratchQuat);
+      const pos: Vec3 = [
+        this.scratchVec.x / this.metersToVisual,
+        this.scratchVec.y / this.metersToVisual,
+        this.scratchVec.z / this.metersToVisual,
+      ];
+      const q: [number, number, number, number] = [
+        this.scratchQuat.x, this.scratchQuat.y, this.scratchQuat.z, this.scratchQuat.w,
+      ];
       states.push({
         id: def.id,
         massKg: def.massKg,
-        position: [
-          this.scratchVec.x / this.metersToVisual,
-          this.scratchVec.y / this.metersToVisual,
-          this.scratchVec.z / this.metersToVisual,
-        ],
-        quaternion: [this.scratchQuat.x, this.scratchQuat.y, this.scratchQuat.z, this.scratchQuat.w],
+        position: pos,
+        quaternion: q,
         colliderCenter: def.collider.center,
         colliderHalfExtents: def.collider.halfExtents,
         comOffset: def.comOffset,
       });
+      bodyTransforms.push({ id: def.id, position: pos, quaternion: q });
     }
     const groundedFeet = (['r_foot', 'l_foot'] as const).filter((footId) =>
       rig.probes[footId].minWorldY() < 0.3,
@@ -472,7 +494,14 @@ export class TonybotScene {
         this.scratchVec.z / this.metersToVisual,
       ];
     }
-    this.overlay.update(report, this.metersToVisual, footPositions);
+    this.onFkStability?.(report);
+    if (this.overlay.visible) {
+      const cfg = this.getPhysicsConfig();
+      this.overlay.update(report, this.metersToVisual, footPositions, {
+        gravity: cfg.gravity,
+        bodyTransforms,
+      });
+    }
   }
 
   private syncPhysicsToRig(): void {
@@ -506,7 +535,11 @@ export class TonybotScene {
       if (foot) footPositions[footId] = foot.position;
     }
     if (this.overlay.visible) {
-      this.overlay.update(telemetry.stability, this.metersToVisual, footPositions);
+      this.overlay.update(telemetry.stability, this.metersToVisual, footPositions, {
+        gravity: telemetry.gravity,
+        comVelocity: telemetry.comVelocity,
+        bodyTransforms: transforms,
+      });
     }
   }
 

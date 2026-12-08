@@ -45,6 +45,12 @@ describe('Rapier3D WASM physics (real headless simulation)', () => {
       )).toBeGreaterThan(0);
       expect(Math.abs(telemetry.stability.com[0])).toBeLessThan(0.04);
       expect(Math.abs(telemetry.stability.com[2])).toBeLessThan(0.04);
+      expect(telemetry.gravity).toEqual([0, -9.81, 0]);
+      expect(telemetry.groundFriction).toBeCloseTo(0.95, 6);
+      expect(telemetry.comVelocity.every(Number.isFinite)).toBe(true);
+      expect(telemetry.comAcceleration.every(Number.isFinite)).toBe(true);
+      expect(Math.hypot(...telemetry.comVelocity)).toBeLessThan(0.05);
+      expect(Math.abs(telemetry.maxJointError.errorDeg)).toBeLessThan(9);
       for (const joint of telemetry.joints) {
         expect(Math.abs(joint.errorRad), `${joint.joint} tracking error`).toBeLessThan(0.15);
       }

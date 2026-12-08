@@ -245,6 +245,16 @@ export interface PhysicsTelemetry {
   feetGrounded: ('r_foot' | 'l_foot')[];
   joints: JointTelemetry[];
   stability: StabilityReport;
+  /** Mass-weighted whole-body center-of-mass linear velocity (m/s). */
+  comVelocity: Vec3;
+  /** Smoothed whole-body center-of-mass linear acceleration (m/s^2). */
+  comAcceleration: Vec3;
+  /** Active world gravity vector (m/s^2). */
+  gravity: Vec3;
+  /** Active ground friction coefficient. */
+  groundFriction: number;
+  /** Joint with the largest current tracking error. */
+  maxJointError: { joint: JointName; servoId: number; errorDeg: number };
 }
 
 export interface TimelineOptions {

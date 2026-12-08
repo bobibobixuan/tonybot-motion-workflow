@@ -164,6 +164,9 @@ export class TonybotPhysicsEngine {
   private timeSeconds = 0;
   private substeps = 0;
   private fallen = false;
+  private lastComVelocity: Vec3 = [0, 0, 0];
+  private smoothedComAccel: Vec3 = [0, 0, 0];
+  private lastTelemetryTime = 0;
   /** A fallen robot disengages its servo controller and becomes a passive body. */
   private motorsDisabled = false;
   /** Configurable in `fallDetection.cutMotorsOnFall` (default true). */
@@ -189,6 +192,9 @@ export class TonybotPhysicsEngine {
     this.timeSeconds = 0;
     this.substeps = 0;
     this.fallen = false;
+    this.lastComVelocity = [0, 0, 0];
+    this.smoothedComAccel = [0, 0, 0];
+    this.lastTelemetryTime = 0;
     this.motorsDisabled = false;
     this.cutMotorsOnFall = this.config.fallDetection.cutMotorsOnFall ?? true;
 
@@ -550,6 +556,52 @@ export class TonybotPhysicsEngine {
       for (const joint of this.joints) joint.unit.setMotorMaxForce(0);
     }
 
+    // Exact mass-weighted whole-body CoM velocity: v_com_i = v_origin_i + omega_i × worldComOffset_i
+    let totalMass = 0;
+    let vxSum = 0;
+    let vySum = 0;
+    let vzSum = 0;
+    for (const record of this.records.values()) {
+      const m = record.def.massKg;
+      const lv = record.body.linvel();
+      const av = record.body.angvel();
+      const localCom = record.def.comOffset ?? record.def.collider.center;
+      const r = quat.rotate(quat.fromBody(record.body), localCom);
+      vxSum += m * (lv.x + (av.y * r[2] - av.z * r[1]));
+      vySum += m * (lv.y + (av.z * r[0] - av.x * r[2]));
+      vzSum += m * (lv.z + (av.x * r[1] - av.y * r[0]));
+      totalMass += m;
+    }
+    const comVelocity: Vec3 = totalMass > 0
+      ? [vxSum / totalMass, vySum / totalMass, vzSum / totalMass]
+      : [0, 0, 0];
+    const dtTel = this.timeSeconds - this.lastTelemetryTime;
+    if (dtTel > 1e-5) {
+      const alpha = 0.25;
+      for (let k = 0; k < 3; k++) {
+        const rawA = (comVelocity[k] - this.lastComVelocity[k]) / dtTel;
+        this.smoothedComAccel[k] = this.smoothedComAccel[k] * (1 - alpha) + rawA * alpha;
+      }
+      this.lastComVelocity = comVelocity;
+      this.lastTelemetryTime = this.timeSeconds;
+    }
+
+    let maxJointError = {
+      joint: (this.joints[0]?.def.joint ?? 'r_ankle_roll') as JointName,
+      servoId: this.joints[0]?.def.servoId ?? 1,
+      errorDeg: 0,
+    };
+    for (let i = 0; i < joints.length; i++) {
+      const errorDeg = (joints[i].errorRad * 180) / Math.PI;
+      if (Math.abs(errorDeg) > Math.abs(maxJointError.errorDeg)) {
+        maxJointError = {
+          joint: joints[i].joint,
+          servoId: this.joints[i].def.servoId,
+          errorDeg,
+        };
+      }
+    }
+
     this.telemetry = {
       timeSeconds: this.timeSeconds,
       substeps: this.substeps,
@@ -561,6 +613,11 @@ export class TonybotPhysicsEngine {
       feetGrounded: groundedFeet,
       joints,
       stability,
+      comVelocity,
+      comAcceleration: [...this.smoothedComAccel] as Vec3,
+      gravity: [...this.config.gravity] as Vec3,
+      groundFriction: this.config.ground.friction,
+      maxJointError,
     };
   }
 }

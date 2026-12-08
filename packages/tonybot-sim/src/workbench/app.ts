@@ -14,6 +14,7 @@ import type {
   PhysicsTelemetry,
   Pose,
   SimMode,
+  StabilityReport,
   Vec3,
 } from '../types.ts';
 import type { FkGroundAlignMode } from '../render/fkGroundAlign.ts';
@@ -116,19 +117,34 @@ const TEMPLATE = `
       </div>
     </div>
 
-    <!-- Right Island: Reset + Display Popover + Inspector Drawer -->
+    <!-- Right Island: Reset + Display Popover + Telemetry + Inspector Drawer -->
     <div class="island glass">
       <button type="button" class="pill-btn" id="reset-stand" title="复位站立">复位</button>
       <button type="button" class="pill-btn" id="reset-view" title="重置相机视角">视角</button>
+      <button type="button" class="pill-btn active" id="toggle-hud-panel" title="展开/收起实时参数面板">参数</button>
       <div class="popover-anchor">
         <button type="button" class="pill-btn" id="toggle-view-menu">显示</button>
         <div class="popover" id="view-popover">
-          <div class="popover-title">视图叠层</div>
+          <div class="popover-title">3D 视图叠层</div>
           <label class="ios-switch"><span>CoM 与支撑面</span><input type="checkbox" id="toggle-overlay" checked /></label>
+          <label class="ios-switch"><span>动态重心轨迹 & 速度</span><input type="checkbox" id="toggle-com-trail" checked /></label>
+          <label class="ios-switch"><span>重力矢量箭头</span><input type="checkbox" id="toggle-gravity-vec" checked /></label>
+          <label class="ios-switch"><span>物理碰撞箱线框</span><input type="checkbox" id="toggle-colliders" /></label>
           <label class="ios-switch"><span>舵机 ID 标注</span><input type="checkbox" id="toggle-labels" /></label>
           <label class="ios-switch"><span>地面参考网格</span><input type="checkbox" id="toggle-grid" checked /></label>
           <label class="ios-switch"><span>FK 支撑脚贴平</span><input type="checkbox" id="toggle-fk-align" checked /></label>
           <label class="ios-switch"><span>浅色外观</span><input type="checkbox" id="toggle-theme" /></label>
+
+          <div class="popover-title spaced">参数显示选项</div>
+          <label class="ios-switch"><span>显示浮动参数面板</span><input type="checkbox" id="opt-hud-panel" checked /></label>
+          <label class="ios-switch"><span>重力加速度 (g)</span><input type="checkbox" data-metric-opt="gravity" checked /></label>
+          <label class="ios-switch"><span>动态重心 & 投影图</span><input type="checkbox" data-metric-opt="com" checked /></label>
+          <label class="ios-switch"><span>重心速度与加速度</span><input type="checkbox" data-metric-opt="kinematics" checked /></label>
+          <label class="ios-switch"><span>躯干姿态与高度</span><input type="checkbox" data-metric-opt="attitude" checked /></label>
+          <label class="ios-switch"><span>稳定裕度与接地</span><input type="checkbox" data-metric-opt="stability" checked /></label>
+          <label class="ios-switch"><span>摩擦系数与质量</span><input type="checkbox" data-metric-opt="environment" /></label>
+          <label class="ios-switch"><span>舵机误差与帧号</span><input type="checkbox" data-metric-opt="servo" /></label>
+
           <div class="popover-actions">
             <button type="button" id="quick-push-front">前推测试</button>
             <button type="button" id="quick-push-side">侧推测试</button>
@@ -139,6 +155,59 @@ const TEMPLATE = `
       <button type="button" class="pill-btn" id="toggle-right-sheet" title="打开/收起调试面板">调试</button>
     </div>
   </header>
+
+  <!-- Floating Live Parameter HUD -->
+  <section class="telemetry-hud glass" id="telemetry-hud">
+    <div class="hud-card-head">
+      <span class="hud-card-title"><span class="live-dot"></span>实时参数</span>
+      <div class="hud-card-actions">
+        <button type="button" class="hud-mini-btn" id="clear-com-trail" title="清空重心轨迹">清轨</button>
+        <button type="button" class="hud-mini-btn" id="hide-hud-panel" title="收起参数面板">✕</button>
+      </div>
+    </div>
+
+    <div class="metric-list">
+      <div class="metric-row" data-metric="com">
+        <div class="com-radar-wrap">
+          <canvas id="com-radar" width="408" height="208"></canvas>
+          <span class="com-radar-tag">动态重心 X–Z 平面</span>
+          <span class="com-radar-legend" id="pm-com-height">Y -- cm</span>
+        </div>
+        <div class="metric-label"><span>动态重心 CoM</span><span class="sub">X / Y / Z (cm)</span></div>
+        <div class="metric-val" id="pm-com">--</div>
+      </div>
+
+      <div class="metric-row" data-metric="gravity">
+        <div class="metric-label"><span>重力加速度</span><span class="sub" id="pm-gravity-load">14.7 N</span></div>
+        <div class="metric-val accent" id="pm-gravity">-9.81 m/s² (1.00 G)</div>
+      </div>
+
+      <div class="metric-row" data-metric="kinematics">
+        <div class="metric-label"><span>重心速度 / 加速度</span><span class="sub" id="pm-accel">a -- m/s²</span></div>
+        <div class="metric-val" id="pm-vel">v -- cm/s</div>
+      </div>
+
+      <div class="metric-row" data-metric="attitude">
+        <div class="metric-label"><span>躯干姿态 & 高度</span><span class="sub" id="pm-torso-h">高 -- cm</span></div>
+        <div class="metric-val" id="pm-attitude">P -- / R -- · 倾 --</div>
+      </div>
+
+      <div class="metric-row" data-metric="stability">
+        <div class="metric-label"><span>稳定裕度 & 接地</span><span class="sub" id="pm-score">评分 --</span></div>
+        <div class="metric-val" id="pm-stability">--</div>
+      </div>
+
+      <div class="metric-row hidden" data-metric="environment">
+        <div class="metric-label"><span>地面摩擦 & 整机质量</span><span class="sub" id="pm-mass">1.50 kg</span></div>
+        <div class="metric-val" id="pm-friction">μ = 0.95</div>
+      </div>
+
+      <div class="metric-row hidden" data-metric="servo">
+        <div class="metric-label"><span>最大舵机误差 & 帧</span><span class="sub" id="pm-frame">f00/01</span></div>
+        <div class="metric-val" id="pm-servo-err">--</div>
+      </div>
+    </div>
+  </section>
 
   <!-- Floating Left Sheet: Actions, Categories, Presets & .rob Import -->
   <aside class="sheet sheet-left glass" id="sheet-left">
@@ -307,6 +376,12 @@ export function mountWorkbench(root: HTMLElement): void {
   const statusText = el<HTMLElement>(root, '#scene-status');
   const statusDot = el<HTMLElement>(root, '#status-dot');
 
+  let lastGravityY = DEFAULT_PHYSICS_CONFIG.gravity[1];
+  let lastFriction = DEFAULT_PHYSICS_CONFIG.ground.friction;
+  const totalRobotMassKg = DEFAULT_PHYSICS_CONFIG.bodies.reduce((s, b) => s + b.massKg, 0);
+  const comHistory: [number, number][] = [];
+  const MAX_RADAR_TRAIL = 90;
+
   const scene = new TonybotScene(el<HTMLElement>(root, '#viewport'), {
     modelUrl: '/tonybot-assets/tonybot_rigged.glb',
     mode: 'fk',
@@ -323,9 +398,12 @@ export function mountWorkbench(root: HTMLElement): void {
     onTelemetry(telemetry) {
       updateTelemetry(telemetry);
     },
+    onFkStability(report) {
+      if (scene.getMode() === 'fk') updateFkHud(report);
+    },
   });
 
-  /* ---------- telemetry HUD ---------- */
+  /* ---------- telemetry HUD & floating parameter card ---------- */
   const hudTilt = el<HTMLElement>(root, '#hud-tilt');
   const hudPr = el<HTMLElement>(root, '#hud-pr');
   const hudCom = el<HTMLElement>(root, '#hud-com');
@@ -335,6 +413,154 @@ export function mountWorkbench(root: HTMLElement): void {
   const lampR = el<HTMLElement>(root, '#lamp-r');
   const hudSupport = el<HTMLElement>(root, '#hud-support');
   const errorNodes = new Map<number, HTMLElement>();
+
+  const telemetryHud = el<HTMLElement>(root, '#telemetry-hud');
+  const toggleHudBtn = el<HTMLButtonElement>(root, '#toggle-hud-panel');
+  const optHudPanel = el<HTMLInputElement>(root, '#opt-hud-panel');
+  const comRadarCanvas = el<HTMLCanvasElement>(root, '#com-radar');
+  const comRadarCtx = comRadarCanvas.getContext('2d');
+  const pmCom = el<HTMLElement>(root, '#pm-com');
+  const pmComHeight = el<HTMLElement>(root, '#pm-com-height');
+  const pmGravity = el<HTMLElement>(root, '#pm-gravity');
+  const pmGravityLoad = el<HTMLElement>(root, '#pm-gravity-load');
+  const pmVel = el<HTMLElement>(root, '#pm-vel');
+  const pmAccel = el<HTMLElement>(root, '#pm-accel');
+  const pmAttitude = el<HTMLElement>(root, '#pm-attitude');
+  const pmTorsoH = el<HTMLElement>(root, '#pm-torso-h');
+  const pmStability = el<HTMLElement>(root, '#pm-stability');
+  const pmScore = el<HTMLElement>(root, '#pm-score');
+  const pmFriction = el<HTMLElement>(root, '#pm-friction');
+  const pmMass = el<HTMLElement>(root, '#pm-mass');
+  const pmServoErr = el<HTMLElement>(root, '#pm-servo-err');
+  const pmFrame = el<HTMLElement>(root, '#pm-frame');
+
+  function updateEnvReadouts(): void {
+    const gAbs = Math.abs(lastGravityY);
+    const gRatio = gAbs / 9.81;
+    pmGravity.textContent = `${lastGravityY.toFixed(2)} m/s² (${gRatio.toFixed(2)} G)`;
+    pmGravityLoad.textContent = `${(totalRobotMassKg * gAbs).toFixed(1)} N`;
+    pmFriction.textContent = `μ = ${lastFriction.toFixed(2)}`;
+    pmMass.textContent = `${totalRobotMassKg.toFixed(2)} kg`;
+  }
+
+  function updateFrameReadout(): void {
+    const idx = timeline.currentFrameIndex;
+    const total = timeline.frames.length;
+    pmFrame.textContent = `f${String(idx).padStart(2, '0')}/${String(total).padStart(2, '0')}`;
+  }
+
+  function drawComRadar(report: StabilityReport, vel?: Vec3): void {
+    if (!comRadarCtx || telemetryHud.classList.contains('hidden')) return;
+    const w = comRadarCanvas.width;
+    const h = comRadarCanvas.height;
+    comRadarCtx.clearRect(0, 0, w, h);
+
+    // Center view dynamically around support polygon centroid (or current CoM if airborne)
+    const poly = report.supportPolygon;
+    let refX = report.comGround[0];
+    let refZ = report.comGround[1];
+    if (poly.length > 0) {
+      refX = poly.reduce((s, p) => s + p[0], 0) / poly.length;
+      refZ = poly.reduce((s, p) => s + p[1], 0) / poly.length;
+    }
+    const scalePx = 920; // ~0.22 m full width
+    const toPx = (x: number, z: number): [number, number] => [
+      w / 2 + (x - refX) * scalePx,
+      h / 2 - (z - refZ) * scalePx,
+    ];
+
+    // Subtle crosshair grid
+    comRadarCtx.strokeStyle = lightTheme ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)';
+    comRadarCtx.lineWidth = 1;
+    comRadarCtx.beginPath();
+    comRadarCtx.moveTo(0, h / 2); comRadarCtx.lineTo(w, h / 2);
+    comRadarCtx.moveTo(w / 2, 0); comRadarCtx.lineTo(w / 2, h);
+    comRadarCtx.stroke();
+
+    // Support polygon
+    const margin = report.stabilityMarginMeters;
+    const stateColor = margin > 0.015 ? '#30d158' : margin >= 0 ? '#ff9f0a' : '#ff453a';
+    if (poly.length >= 3) {
+      comRadarCtx.beginPath();
+      poly.forEach(([px, pz], idx) => {
+        const [sx, sy] = toPx(px, pz);
+        if (idx === 0) comRadarCtx.moveTo(sx, sy);
+        else comRadarCtx.lineTo(sx, sy);
+      });
+      comRadarCtx.closePath();
+      comRadarCtx.fillStyle = margin > 0.015
+        ? 'rgba(48, 209, 88, 0.16)'
+        : margin >= 0
+          ? 'rgba(255, 159, 10, 0.18)'
+          : 'rgba(255, 69, 58, 0.18)';
+      comRadarCtx.fill();
+      comRadarCtx.strokeStyle = stateColor;
+      comRadarCtx.lineWidth = 2;
+      comRadarCtx.stroke();
+    }
+
+    // Fading CoM history trail
+    const [gx, gz] = report.comGround;
+    const prev = comHistory[comHistory.length - 1];
+    if (!prev || Math.hypot(gx - prev[0], gz - prev[1]) > 0.0008) {
+      comHistory.push([gx, gz]);
+      if (comHistory.length > MAX_RADAR_TRAIL) comHistory.shift();
+    }
+    if (comHistory.length >= 2) {
+      for (let i = 1; i < comHistory.length; i++) {
+        const alpha = (i / comHistory.length) * 0.85;
+        const [x1, y1] = toPx(comHistory[i - 1][0], comHistory[i - 1][1]);
+        const [x2, y2] = toPx(comHistory[i][0], comHistory[i][1]);
+        comRadarCtx.strokeStyle = `rgba(56, 217, 255, ${alpha.toFixed(2)})`;
+        comRadarCtx.lineWidth = 2;
+        comRadarCtx.beginPath();
+        comRadarCtx.moveTo(x1, y1);
+        comRadarCtx.lineTo(x2, y2);
+        comRadarCtx.stroke();
+      }
+    }
+
+    // Live CoM dot & velocity vector
+    const [cx, cy] = toPx(gx, gz);
+    if (vel) {
+      const speedXZ = Math.hypot(vel[0], vel[2]);
+      if (speedXZ > 0.01) {
+        const vx = Math.max(-60, Math.min(60, vel[0] * 140));
+        const vy = Math.max(-45, Math.min(45, -vel[2] * 140));
+        comRadarCtx.strokeStyle = '#38d9ff';
+        comRadarCtx.lineWidth = 2.5;
+        comRadarCtx.beginPath();
+        comRadarCtx.moveTo(cx, cy);
+        comRadarCtx.lineTo(cx + vx, cy + vy);
+        comRadarCtx.stroke();
+      }
+    }
+    comRadarCtx.beginPath();
+    comRadarCtx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+    comRadarCtx.fillStyle = stateColor;
+    comRadarCtx.fill();
+    comRadarCtx.lineWidth = 2;
+    comRadarCtx.strokeStyle = '#ffffff';
+    comRadarCtx.stroke();
+  }
+
+  function updateFkHud(report: StabilityReport): void {
+    const [cx, cy, cz] = report.com;
+    pmCom.textContent = `${(cx * 100).toFixed(1)}, ${(cy * 100).toFixed(1)}, ${(cz * 100).toFixed(1)} cm`;
+    pmComHeight.textContent = `Y ${(cy * 100).toFixed(1)} cm`;
+    const margin = report.stabilityMarginMeters;
+    const grounded = report.groundedFeet.length;
+    pmStability.textContent = `${margin >= 0 ? '+' : ''}${(margin * 1000).toFixed(1)} mm · ${grounded === 2 ? '双脚' : grounded === 1 ? '单脚' : '无接触'}`;
+    pmStability.className = `metric-val ${margin > 0.015 ? 'good' : margin >= 0 ? 'warn' : 'bad'}`;
+    pmScore.textContent = `评分 ${Math.round(report.relativeScore * 100)}%`;
+    pmVel.textContent = 'FK 运动学模式';
+    pmAccel.textContent = 'a --';
+    pmAttitude.textContent = 'FK 姿态预览';
+    pmTorsoH.textContent = '物理未启用';
+    pmServoErr.textContent = '0.0° (理想跟随)';
+    updateFrameReadout();
+    drawComRadar(report);
+  }
 
   function updateTelemetry(telemetry: PhysicsTelemetry | null): void {
     if (!telemetry) {
@@ -362,12 +588,39 @@ export function mountWorkbench(root: HTMLElement): void {
     lampL.classList.toggle('on', telemetry.feetGrounded.includes('l_foot'));
     lampR.classList.toggle('on', telemetry.feetGrounded.includes('r_foot'));
     const grounded = telemetry.feetGrounded.length;
-    hudSupport.textContent = grounded === 2 ? '双脚' : grounded === 1 ? '单脚' : '腾空';
+    const supportLabel = grounded === 2 ? '双脚' : grounded === 1 ? '单脚' : '腾空';
+    hudSupport.textContent = supportLabel;
     hudSupport.style.color = grounded === 0 ? 'var(--danger)' : grounded === 1 ? 'var(--warn)' : '';
     const fallen = telemetry.fallen || telemetry.torsoTiltDeg > 48;
     const critical = margin < 0.015;
     hudBadge.textContent = fallen ? '倾倒' : critical ? '临界' : '平衡';
     hudBadge.className = `badge${fallen ? ' bad' : critical ? ' warn' : ''}`;
+
+    // Update floating parameter HUD
+    pmCom.textContent = `${(cx * 100).toFixed(1)}, ${(cy * 100).toFixed(1)}, ${(cz * 100).toFixed(1)} cm`;
+    pmComHeight.textContent = `Y ${(cy * 100).toFixed(1)} cm`;
+    lastGravityY = telemetry.gravity[1];
+    lastFriction = telemetry.groundFriction;
+    updateEnvReadouts();
+
+    const speed = Math.hypot(...telemetry.comVelocity);
+    const accel = Math.hypot(...telemetry.comAcceleration);
+    pmVel.textContent = `v ${(speed * 100).toFixed(1)} cm/s (vy ${(telemetry.comVelocity[1] * 100).toFixed(0)})`;
+    pmAccel.textContent = `a ${accel.toFixed(2)} m/s²`;
+
+    pmAttitude.textContent = `P ${telemetry.torsoPitchDeg.toFixed(1)}° / R ${telemetry.torsoRollDeg.toFixed(1)}° · 倾 ${telemetry.torsoTiltDeg.toFixed(1)}°`;
+    pmTorsoH.textContent = `高 ${(telemetry.torsoHeightMeters * 100).toFixed(1)} cm`;
+
+    pmStability.textContent = `${margin >= 0 ? '+' : ''}${(margin * 1000).toFixed(1)} mm · ${supportLabel}`;
+    pmStability.className = `metric-val ${fallen ? 'bad' : critical ? 'warn' : 'good'}`;
+    pmScore.textContent = `评分 ${Math.round(telemetry.stability.relativeScore * 100)}%`;
+
+    const worst = telemetry.maxJointError;
+    pmServoErr.textContent = `ID${worst.servoId} ${worst.errorDeg >= 0 ? '+' : ''}${worst.errorDeg.toFixed(1)}°`;
+    pmServoErr.className = `metric-val ${Math.abs(worst.errorDeg) > 10 ? 'warn' : ''}`;
+    updateFrameReadout();
+    drawComRadar(telemetry.stability, telemetry.comVelocity);
+
     for (const joint of telemetry.joints) {
       const servoId = JOINT_TO_SERVO_ID[joint.joint];
       const node = errorNodes.get(servoId);
@@ -378,6 +631,29 @@ export function mountWorkbench(root: HTMLElement): void {
       }
     }
   }
+
+  function setHudOpen(open: boolean): void {
+    telemetryHud.classList.toggle('hidden', !open);
+    toggleHudBtn.classList.toggle('active', open);
+    optHudPanel.checked = open;
+  }
+  toggleHudBtn.addEventListener('click', () => setHudOpen(telemetryHud.classList.contains('hidden')));
+  el<HTMLElement>(root, '#hide-hud-panel').addEventListener('click', () => setHudOpen(false));
+  optHudPanel.addEventListener('change', () => setHudOpen(optHudPanel.checked));
+  el<HTMLElement>(root, '#clear-com-trail').addEventListener('click', () => {
+    comHistory.length = 0;
+    scene.clearOverlayTrail();
+  });
+
+  for (const checkbox of root.querySelectorAll<HTMLInputElement>('input[data-metric-opt]')) {
+    checkbox.addEventListener('change', () => {
+      const key = checkbox.dataset.metricOpt!;
+      const row = telemetryHud.querySelector<HTMLElement>(`.metric-row[data-metric="${key}"]`);
+      if (row) row.classList.toggle('hidden', !checkbox.checked);
+    });
+  }
+  updateEnvReadouts();
+  updateFrameReadout();
 
   /* ---------- floating sheet toggles & popover ---------- */
   const leftSheet = el<HTMLElement>(root, '#sheet-left');
@@ -392,6 +668,7 @@ export function mountWorkbench(root: HTMLElement): void {
   function setRightOpen(open: boolean): void {
     rightSheet.classList.toggle('collapsed', !open);
     toggleRightBtn.classList.toggle('active', open);
+    telemetryHud.classList.toggle('shifted', open);
   }
   toggleLeftBtn.addEventListener('click', () => setLeftOpen(leftSheet.classList.contains('collapsed')));
   el<HTMLElement>(root, '#close-left-sheet').addEventListener('click', () => setLeftOpen(false));
@@ -511,10 +788,13 @@ export function mountWorkbench(root: HTMLElement): void {
     if (options.resetWorld && scene.getMode() === 'physics') {
       scene.resetPhysics(STAND_POSE);
     }
+    comHistory.length = 0;
+    scene.clearOverlayTrail();
     applyPose(timeline.sample());
     playing = true;
     playButton.textContent = '暂停';
     updateTimelineUi();
+    updateFrameReadout();
   }
 
   playButton.addEventListener('click', () => {
@@ -523,6 +803,8 @@ export function mountWorkbench(root: HTMLElement): void {
   });
   el<HTMLElement>(root, '#restart').addEventListener('click', () => {
     timeline.reset();
+    comHistory.length = 0;
+    scene.clearOverlayTrail();
     if (scene.getMode() === 'physics') {
       scene.resetPhysics(STAND_POSE);
     }
@@ -530,6 +812,7 @@ export function mountWorkbench(root: HTMLElement): void {
     playing = true;
     playButton.textContent = '暂停';
     updateTimelineUi();
+    updateFrameReadout();
   });
   timelineInput.addEventListener('input', () => {
     timeline.setProgress(Number(timelineInput.value) / 1000);
@@ -572,7 +855,20 @@ export function mountWorkbench(root: HTMLElement): void {
     if (mode === 'fk') updateTelemetry(null);
   });
 
-  el<HTMLInputElement>(root, '#toggle-overlay').addEventListener('change', () => scene.togglePhysicsOverlay());
+  el<HTMLInputElement>(root, '#toggle-overlay').addEventListener('change', (event) => {
+    scene.setOverlayLayers({ com: (event.target as HTMLInputElement).checked });
+  });
+  el<HTMLInputElement>(root, '#toggle-com-trail').addEventListener('change', (event) => {
+    const checked = (event.target as HTMLInputElement).checked;
+    scene.setOverlayLayers({ trail: checked });
+    if (!checked) comHistory.length = 0;
+  });
+  el<HTMLInputElement>(root, '#toggle-gravity-vec').addEventListener('change', (event) => {
+    scene.setOverlayLayers({ gravity: (event.target as HTMLInputElement).checked });
+  });
+  el<HTMLInputElement>(root, '#toggle-colliders').addEventListener('change', (event) => {
+    scene.setOverlayLayers({ colliders: (event.target as HTMLInputElement).checked });
+  });
   el<HTMLInputElement>(root, '#toggle-labels').addEventListener('change', () => scene.toggleServoLabels());
   el<HTMLInputElement>(root, '#toggle-grid').addEventListener('change', () => scene.toggleGrid());
   el<HTMLInputElement>(root, '#toggle-fk-align').addEventListener('change', (event) => {
@@ -760,13 +1056,17 @@ export function mountWorkbench(root: HTMLElement): void {
 
   el<HTMLInputElement>(root, '#tune-gravity').addEventListener('input', (event) => {
     const value = Number((event.target as HTMLInputElement).value);
+    lastGravityY = value;
     valGravity.textContent = `${value.toFixed(2)} m/s²`;
     scene.updatePhysicsConfig({ gravity: [0, value, 0] });
+    updateEnvReadouts();
   });
   el<HTMLInputElement>(root, '#tune-friction').addEventListener('input', (event) => {
     const value = Number((event.target as HTMLInputElement).value);
+    lastFriction = value;
     valFriction.textContent = value.toFixed(2);
     scene.updatePhysicsConfig({ ground: { friction: value } });
+    updateEnvReadouts();
   });
   el<HTMLInputElement>(root, '#tune-stiffness').addEventListener('input', (event) => {
     const value = Number((event.target as HTMLInputElement).value);
