@@ -99,6 +99,64 @@ export interface CueRunReport {
   totalElapsedMs: number;
 }
 
+export interface TcpDispatchResult {
+  ip: string;
+  alias: string;
+  ok: boolean;
+  status: number;
+  pitch: number;
+  roll: number;
+  error: string | null;
+}
+
+export interface TcpCueStep {
+  id: string;
+  label: string;
+  offsetMs: number;
+  targetGroup: string;
+  pose: number[];
+  durationMs: number;
+  actionGroup?: number | null;
+  repeat?: number;
+}
+
+export interface TcpDiscoveredDevice {
+  mac: string;
+  ip: string;
+}
+
+export interface TcpActionReport {
+  ip: string;
+  alias: string;
+  ackOk: boolean;
+  status: number;
+  motionDetected: boolean;
+  maxDelta: number;
+  samples: number;
+  error: string | null;
+}
+
+export interface TcpCueProgram {
+  id: string;
+  name: string;
+  steps: TcpCueStep[];
+}
+
+export interface TcpStepLog {
+  stepId: string;
+  label: string;
+  offsetMs: number;
+  dispatches: TcpDispatchResult[];
+}
+
+export interface TcpRunReport {
+  programId: string;
+  programName: string;
+  aborted: boolean;
+  steps: TcpStepLog[];
+  totalElapsedMs: number;
+}
+
 export interface Esp32Config {
   profileName: string;
   robotModel: RobotModel;

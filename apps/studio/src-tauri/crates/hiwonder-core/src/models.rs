@@ -163,6 +163,78 @@ pub struct CueRunReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TcpDispatchResult {
+    pub ip: String,
+    pub alias: String,
+    pub ok: bool,
+    pub status: u8,
+    pub pitch: f64,
+    pub roll: f64,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TcpCueStep {
+    pub id: String,
+    pub label: String,
+    pub offset_ms: u64,
+    pub target_group: String, // "ALL" or group_tag / alias
+    pub pose: Vec<u16>,       // 16 servo positions, 0..1000
+    pub duration_ms: u16,
+    pub action_group: Option<u8>, // play a stored MM32 action group instead of pose
+    pub repeat: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TcpDiscoveredDevice {
+    pub mac: String,
+    pub ip: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TcpActionReport {
+    pub ip: String,
+    pub alias: String,
+    pub ack_ok: bool,
+    pub status: u8,
+    pub motion_detected: bool,
+    pub max_delta: f64,
+    pub samples: usize,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TcpCueProgram {
+    pub id: String,
+    pub name: String,
+    pub steps: Vec<TcpCueStep>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TcpStepLog {
+    pub step_id: String,
+    pub label: String,
+    pub offset_ms: u64,
+    pub dispatches: Vec<TcpDispatchResult>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TcpRunReport {
+    pub program_id: String,
+    pub program_name: String,
+    pub aborted: bool,
+    pub steps: Vec<TcpStepLog>,
+    pub total_elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Esp32Config {
     pub profile_name: String,
     pub robot_model: RobotModel,
@@ -428,5 +500,3 @@ pub struct ServoPosItem {
     pub id: u8,
     pub position: u16,
 }
-
-

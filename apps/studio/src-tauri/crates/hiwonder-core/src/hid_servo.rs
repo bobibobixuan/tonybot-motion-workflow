@@ -5,9 +5,6 @@ use crate::models::{
 };
 #[cfg(target_os = "linux")]
 use std::fs;
-use std::fs::OpenOptions;
-use std::io::Write;
-use std::path::Path;
 
 pub const FRAME_HEADER: [u8; 2] = [0x55, 0x55];
 pub const CMD_SERVO_MOVE: u8 = 0x03;
@@ -20,6 +17,202 @@ pub const CMD_SERVO_POS_READ: u8 = 0x15; // 21: 回读实际角度
 pub const CMD_SERVO_OFFSET_WRITE: u8 = 0x16; // 22: 固化偏差到 Flash
 pub const CMD_SERVO_OFFSET_READ: u8 = 0x17; // 23: 回读偏差
 pub const CMD_SERVO_OFFSET_ADJUST: u8 = 0x18; // 24: 实时调偏
+
+/// 通用 USB-HID 通信模块日志级别：0=静默 / 1=常规 / 2=逐帧协议日志（>=2 均视为详细）
+pub const HID_LOG_LEVEL: u8 = 0;
+
+/// 通用 USB-HID 通信模块：固化成帧之间的间隔（毫秒，0=不等待）
+pub const HID_FRAME_GAP_MS: u64 = 1;
+
+fn frame_gap() {
+    if HID_FRAME_GAP_MS > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(HID_FRAME_GAP_MS));
+    }
+}
+
+/// 与 MM32F103 舵机控制板通信的真实 USB-HID 链路。
+///
+/// 协议完全对齐官方 `Bus Servo Control V3.5`（WPF/.NET，经 ILSpy 反编译核对）：
+/// - HID VID/PID = 0x0483/0x5750，65 字节输出报告（report ID 0 + 64B 负载）
+/// - 帧格式 `55 55 LEN CMD ARGS...`，LEN = 参数个数 + 2
+/// - 设备以输入报告应答：`55 55 LEN CMD ...`
+#[cfg(target_os = "windows")]
+pub struct HidLink {
+    dev: hidapi::HidDevice,
+    pub path: String,
+}
+
+#[cfg(target_os = "windows")]
+impl HidLink {
+    /// 枚举 0x0483:0x5750 的 HID 接口，并用 CMD 21 只读探测找到真正的控制接口
+    pub fn open() -> Result<Self> {
+        let api = hidapi::HidApi::new().map_err(hid_err)?;
+        let mut candidates: Vec<String> = Vec::new();
+        for info in api.device_list() {
+            if info.vendor_id() == 0x0483 && info.product_id() == 0x5750 {
+                let p = info.path().to_string_lossy().into_owned();
+                if !candidates.contains(&p) {
+                    candidates.push(p);
+                }
+            }
+        }
+        if candidates.is_empty() {
+            return Err(CoreError::NotFound(
+                "未找到 HID 舵机控制板 (VID 0x0483 / PID 0x5750)，请确认第二条 USB-HID 数据线已连接。"
+                    .to_string(),
+            ));
+        }
+        let mut last_err = String::from("HID 设备暂无可应答接口");
+        let mut first_openable: Option<String> = None;
+        for path in candidates {
+            let Ok(cpath) = std::ffi::CString::new(path.clone()) else {
+                continue;
+            };
+            match api.open_path(&cpath) {
+                Ok(dev) => {
+                    let link = HidLink { dev, path: path.clone() };
+                    // 只读探测：回读 1 号舵机位置，能收到 CMD 21 应答即认定是控制接口
+                    if let Ok(resp) = link.cmd_ack(CMD_SERVO_POS_READ, &[1, 1], 900) {
+                        if resp.len() >= 4 && resp[3] == CMD_SERVO_POS_READ {
+                            return Ok(link);
+                        }
+                    }
+                    if first_openable.is_none() {
+                        first_openable = Some(path.clone());
+                    }
+                    last_err = format!("HID 接口无应答: {}", link.path);
+                }
+                Err(e) => last_err = format!("打开 HID 接口失败: {e}"),
+            }
+        }
+        // 探测无应答也返回第一个可打开接口，让上层给出更具体的通信错误
+        if let Some(path) = first_openable {
+            if let Ok(cpath) = std::ffi::CString::new(path.clone()) {
+                if let Ok(dev) = api.open_path(&cpath) {
+                    return Ok(HidLink { dev, path });
+                }
+            }
+        }
+        Err(CoreError::NotFound(last_err))
+    }
+
+    fn write_frame(&self, frame: &[u8]) -> Result<()> {
+        if frame.len() > 64 {
+            return Err(CoreError::Validation(format!(
+                "HID 单报告负载超长: {} > 64 字节",
+                frame.len()
+            )));
+        }
+        let mut report = [0u8; 65];
+        report[0] = 0x00; // report ID 0
+        report[1..1 + frame.len()].copy_from_slice(frame);
+        self.dev.write(&report).map_err(hid_err)?;
+        if HID_LOG_LEVEL >= 2 {
+            println!("[HID TX] {:02X?}", frame);
+        }
+        Ok(())
+    }
+
+    fn read_frame(&self, timeout_ms: i32) -> Result<Vec<u8>> {
+        let mut buf = [0u8; 65];
+        let n = self.dev.read_timeout(&mut buf, timeout_ms).map_err(hid_err)?;
+        if n == 0 {
+            return Err(CoreError::Io(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "等待 HID 应答超时",
+            )));
+        }
+        let data = &buf[..n];
+        // 兼容两种返回：带 report ID 前缀 / 不带
+        let out = if data.len() >= 2 && data[0] == FRAME_HEADER[0] && data[1] == FRAME_HEADER[1] {
+            data.to_vec()
+        } else if data.len() >= 3 && data[1] == FRAME_HEADER[0] && data[2] == FRAME_HEADER[1] {
+            data[1..].to_vec()
+        } else {
+            return Err(CoreError::Validation(format!(
+                "无效 HID 应答帧: {:02X?}",
+                data
+            )));
+        };
+        if HID_LOG_LEVEL >= 2 {
+            println!("[HID RX] {:02X?}", out);
+        }
+        Ok(out)
+    }
+
+    /// 发送命令并等待同命令号的应答帧（自动丢弃残留应答）
+    pub fn cmd_ack(&self, cmd: u8, args: &[u8], timeout_ms: i32) -> Result<Vec<u8>> {
+        let frame = build_frame(cmd, args)?;
+        self.write_frame(&frame)?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms.max(50) as u64);
+        loop {
+            let remain = deadline.saturating_duration_since(std::time::Instant::now());
+            if remain.is_zero() {
+                return Err(CoreError::Io(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("等待 CMD {} 应答超时 ({}ms)", cmd, timeout_ms),
+                )));
+            }
+            if let Ok(payload) = self.read_frame(remain.as_millis().max(50) as i32) {
+                if payload.len() >= 4 && payload[3] == cmd {
+                    return Ok(payload);
+                }
+            }
+        }
+    }
+
+    /// 仅发送、不等待应答（CMD 6 运行 / CMD 7 停止 / CMD 20 卸力）
+    pub fn cmd_send(&self, cmd: u8, args: &[u8]) -> Result<()> {
+        let frame = build_frame(cmd, args)?;
+        self.write_frame(&frame)
+    }
+
+    pub fn send_raw_frame(&self, raw: &[u8]) -> Result<()> {
+        self.write_frame(raw)
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn hid_err(e: hidapi::HidError) -> CoreError {
+    CoreError::Io(std::io::Error::new(
+        std::io::ErrorKind::Other,
+        format!("HID 通信错误: {e}"),
+    ))
+}
+
+/// 组装 `55 55 LEN CMD ARGS` 帧
+fn build_frame(cmd: u8, args: &[u8]) -> Result<Vec<u8>> {
+    if args.len() > 158 {
+        return Err(CoreError::Validation(format!(
+            "命令参数过长: {} > 158 字节",
+            args.len()
+        )));
+    }
+    let mut v = Vec::with_capacity(args.len() + 4);
+    v.extend_from_slice(&FRAME_HEADER);
+    v.push(0); // 占位，末尾回填
+    v.push(cmd);
+    v.extend_from_slice(args);
+    v[2] = (v.len() - 2) as u8;
+    Ok(v)
+}
+
+/// 校验 CMD 5 五阶段应答：`55 55 LEN 05 <phase> ...`
+fn check_download_ack(payload: &[u8], phase: u8, group: u8) -> Result<()> {
+    let ok = payload.len() >= 5
+        && payload[0] == FRAME_HEADER[0]
+        && payload[1] == FRAME_HEADER[1]
+        && payload[3] == CMD_ACTION_DOWNLOAD
+        && payload[4] == phase;
+    if ok {
+        Ok(())
+    } else {
+        Err(CoreError::Validation(format!(
+            "动作组 #{} Phase {} 应答异常: {:02X?}",
+            group, phase, payload
+        )))
+    }
+}
 
 /// Packet builder for Hiwonder USB-HID servo controller sub-boards (`0x55 0x55 <len> <cmd> ...`).
 /// Protocol reverse-engineered from official `Bus Servo Control.exe` (WPF .NET assembly).
@@ -276,59 +469,156 @@ pub fn execute_flash_download(
     action: &RobAction,
     dry_run: bool,
 ) -> Result<FlashBurnReport> {
+    execute_flash_download_with_timeout(device_path, act_group, action, dry_run, 2000)
+}
+
+/// 同 `execute_flash_download`，但可自定义逐阶段等待设备 ACK 的超时（毫秒）
+pub fn execute_flash_download_with_timeout(
+    device_path: Option<&str>,
+    act_group: u8,
+    action: &RobAction,
+    dry_run: bool,
+    ack_timeout_ms: i32,
+) -> Result<FlashBurnReport> {
     let packets = build_flash_download_packets(act_group, action)?;
     let total_packets = packets.len();
+    let frame_count = action.frames.len();
 
-    if dry_run || device_path.map(|s| s.trim().is_empty()).unwrap_or(true) {
+    if dry_run {
         return Ok(FlashBurnReport {
             group_id: act_group,
             action_name: action.name.clone(),
-            frame_count: action.frames.len(),
+            frame_count,
             total_phases: 5,
             ok: true,
             dry_run: true,
             message: format!(
                 "干跑校验成功：已生成全部 5 个 Phase 共 {} 个固化报文（包含 {} 帧），可直通实体 MM32F103 控制板。",
-                total_packets,
-                action.frames.len()
+                total_packets, frame_count
             ),
             packets_sent: total_packets,
         });
     }
 
-    let path = device_path.unwrap().trim();
-    if !Path::new(path).exists() {
-        return Err(CoreError::NotFound(format!("HID device path not found: {}", path)));
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = device_path;
+        return Err(CoreError::Validation(
+            "真机 USB-HID 烧录当前仅在 Windows 构建中启用（hidapi 传输层）；可先用 --dry-run 校验报文。"
+                .to_string(),
+        ));
     }
 
-    let mut file = OpenOptions::new().write(true).open(path)?;
-    for (idx, pkt) in packets.iter().enumerate() {
-        let mut report = [0u8; 65];
-        report[0] = 0x00;
-        let copy_len = pkt.raw_bytes.len().min(64);
-        report[1..1 + copy_len].copy_from_slice(&pkt.raw_bytes[..copy_len]);
-        file.write_all(&report)?;
-        if idx % 10 == 0 {
-            std::thread::sleep(std::time::Duration::from_millis(10));
+    #[cfg(target_os = "windows")]
+    {
+        let _ = device_path; // 统一自动枚举 0x0483:0x5750 控制接口
+        let link = HidLink::open()?;
+        if frame_count == 0 || frame_count > 510 {
+            return Err(CoreError::Validation(format!(
+                "动作帧数 {} 必须在 1..=510 之间",
+                frame_count
+            )));
         }
-    }
+        let num_chunks = if frame_count % 255 == 0 {
+            frame_count / 255
+        } else {
+            frame_count / 255 + 1
+        };
+        let mut sent = 0usize;
 
-    Ok(FlashBurnReport {
-        group_id: act_group,
-        action_name: action.name.clone(),
-        frame_count: action.frames.len(),
-        total_phases: 5,
-        ok: true,
-        dry_run: false,
-        message: format!(
-            "写入成功：已向 {} 依次发送 5 个 Phase 共 {} 包数据，动作组 #{} 固化完成！",
-            path, total_packets, act_group
-        ),
-        packets_sent: total_packets,
-    })
+        // Phase 1：动作组编号 + 分块规格
+        let mut a1: Vec<u8> = vec![1, act_group];
+        for j in 0..num_chunks {
+            let sz = if j == num_chunks - 1 {
+                (frame_count - 255 * (num_chunks - 1)) as u8
+            } else {
+                255u8
+            };
+            a1.push(sz);
+        }
+        let r = link.cmd_ack(CMD_ACTION_DOWNLOAD, &a1, ack_timeout_ms)?;
+        check_download_ack(&r, 1, act_group)?;
+        sent += 1;
+        frame_gap();
+
+        // Phase 2：页数参数
+        let a2: Vec<u8> = vec![2, act_group, num_chunks as u8, 0];
+        let r = link.cmd_ack(CMD_ACTION_DOWNLOAD, &a2, ack_timeout_ms)?;
+        check_download_ack(&r, 2, act_group)?;
+        sent += 1;
+        frame_gap();
+
+        // Phase 3：块索引映射
+        let mut a3: Vec<u8> = vec![3, act_group, 0];
+        for m in 0..num_chunks {
+            a3.push(m as u8);
+        }
+        let r = link.cmd_ack(CMD_ACTION_DOWNLOAD, &a3, ack_timeout_ms)?;
+        check_download_ack(&r, 3, act_group)?;
+        sent += 1;
+        frame_gap();
+
+        // Phase 4：逐帧关键帧流（每帧最多 16 路：id、角度低、角度高）
+        for n in 0..num_chunks {
+            let frames_in_chunk = if n == num_chunks - 1 {
+                frame_count - 255 * (num_chunks - 1)
+            } else {
+                255
+            };
+            for step in 0..frames_in_chunk {
+                let frame = &action.frames[n * 255 + step];
+                let mut a4: Vec<u8> = vec![
+                    4,
+                    act_group,
+                    n as u8,
+                    step as u8,
+                    16u8,
+                    (frame.duration_ms & 0xFF) as u8,
+                    ((frame.duration_ms >> 8) & 0xFF) as u8,
+                ];
+                for s in 0..16 {
+                    let angle = frame.pose[s];
+                    a4.push((s + 1) as u8);
+                    a4.push((angle & 0xFF) as u8);
+                    a4.push((angle >> 8) as u8);
+                }
+                let r = link.cmd_ack(CMD_ACTION_DOWNLOAD, &a4, ack_timeout_ms)?;
+                check_download_ack(&r, 4, act_group)?;
+                sent += 1;
+        frame_gap();
+            }
+        }
+
+        // Phase 5：提交固化
+        let a5: Vec<u8> = vec![5, act_group];
+        let r = link.cmd_ack(CMD_ACTION_DOWNLOAD, &a5, ack_timeout_ms + 1000)?;
+        if !(r.len() >= 4 && r[3] == CMD_ACTION_DOWNLOAD) {
+            return Err(CoreError::Validation(format!(
+                "动作组 #{} Phase 5 提交应答异常: {:02X?}",
+                act_group, r
+            )));
+        }
+        sent += 1;
+        frame_gap();
+
+        Ok(FlashBurnReport {
+            group_id: act_group,
+            action_name: action.name.clone(),
+            frame_count,
+            total_phases: 5,
+            ok: true,
+            dry_run: false,
+            message: format!(
+                "真机烧录成功：已通过 {} 接口按 5 阶段协议写入 {} 个报文（{} 帧），动作组 #{} 已固化！",
+                link.path, sent, frame_count, act_group
+            ),
+            packets_sent: sent,
+        })
+    }
 }
 
-/// 手掰角度回读执行器（连接设备时读真实数据，干跑时返回中位姿态）
+
+/// 手掰角度回读执行器（CMD 21）：真机读取 16 路舵机电位器实际值（0..1000）
 pub fn execute_hand_teaching_capture(
     device_path: Option<&str>,
     servo_ids: &[u8],
@@ -337,35 +627,67 @@ pub fn execute_hand_teaching_capture(
     if servo_ids.is_empty() {
         return Err(CoreError::Validation("No servo IDs specified".to_string()));
     }
+    if servo_ids.len() > 40 {
+        return Err(CoreError::Validation("一次最多回读 40 路舵机".to_string()));
+    }
 
-    if dry_run || device_path.map(|s| s.trim().is_empty()).unwrap_or(true) {
-        // 干跑或未连接：返回模拟基准 500
+    if dry_run {
+        // 干跑：返回模拟基准 500
         return Ok(servo_ids
             .iter()
-            .map(|&id| ServoPosItem {
-                id,
-                position: 500,
-            })
+            .map(|&id| ServoPosItem { id, position: 500 })
             .collect());
     }
 
-    let _pkt = build_servo_pos_read_packet(servo_ids)?;
-    let path = device_path.unwrap().trim();
-    if !Path::new(path).exists() {
-        return Err(CoreError::NotFound(format!("HID device path not found: {}", path)));
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = device_path;
+        return Err(CoreError::Validation(
+            "真机 USB-HID 回读当前仅在 Windows 构建中启用；可先用 --dry-run 查看模拟值。"
+                .to_string(),
+        ));
     }
 
-    // 实体通信返回中位基准（等待底层回读）
-    Ok(servo_ids
-        .iter()
-        .map(|&id| ServoPosItem {
-            id,
-            position: 500,
-        })
-        .collect())
+    #[cfg(target_os = "windows")]
+    {
+        let _ = device_path;
+        let link = HidLink::open()?;
+        let mut args: Vec<u8> = Vec::with_capacity(servo_ids.len() + 1);
+        args.push(servo_ids.len() as u8);
+        args.extend_from_slice(servo_ids);
+        // 官方上位机对 CMD 21 的读取超时为 20s
+        let resp = link.cmd_ack(CMD_SERVO_POS_READ, &args, 20000)?;
+        if resp.len() < 5 {
+            return Err(CoreError::Validation(format!(
+                "CMD 21 应答过短: {:02X?}",
+                resp
+            )));
+        }
+        let count = resp[4] as usize;
+        let mut out = Vec::with_capacity(count);
+        for i in 0..count {
+            let base = 5 + i * 3;
+            if base + 2 >= resp.len() {
+                break;
+            }
+            let id = resp[base];
+            let position = u16::from_le_bytes([resp[base + 1], resp[base + 2]]);
+            out.push(ServoPosItem {
+                id,
+                position: position.min(1000),
+            });
+        }
+        if out.is_empty() {
+            return Err(CoreError::Validation(format!(
+                "CMD 21 应答未包含舵机数据: {:02X?}",
+                resp
+            )));
+        }
+        Ok(out)
+    }
 }
 
-/// 零位偏差回读执行器
+/// 零位偏差回读执行器（CMD 23）
 pub fn execute_offset_read(
     device_path: Option<&str>,
     servo_ids: &[u8],
@@ -375,18 +697,161 @@ pub fn execute_offset_read(
         return Err(CoreError::Validation("No servo IDs specified".to_string()));
     }
 
-    if dry_run || device_path.map(|s| s.trim().is_empty()).unwrap_or(true) {
+    if dry_run {
         return Ok(servo_ids
             .iter()
             .map(|&id| ServoOffsetItem { id, offset: 0 })
             .collect());
     }
 
-    Ok(servo_ids
-        .iter()
-        .map(|&id| ServoOffsetItem { id, offset: 0 })
-        .collect())
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = device_path;
+        return Err(CoreError::Validation(
+            "真机 USB-HID 偏差回读当前仅在 Windows 构建中启用；可先用 --dry-run 查看模拟值。"
+                .to_string(),
+        ));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = device_path;
+        let link = HidLink::open()?;
+        let mut args: Vec<u8> = Vec::with_capacity(servo_ids.len() + 1);
+        args.push(servo_ids.len() as u8);
+        args.extend_from_slice(servo_ids);
+        let resp = link.cmd_ack(CMD_SERVO_OFFSET_READ, &args, 3000)?;
+        if resp.len() < 5 {
+            return Err(CoreError::Validation(format!(
+                "CMD 23 应答过短: {:02X?}",
+                resp
+            )));
+        }
+        let count = resp[4] as usize;
+        let mut out = Vec::with_capacity(count);
+        for i in 0..count {
+            let base = 5 + i * 2;
+            if base + 1 >= resp.len() {
+                break;
+            }
+            out.push(ServoOffsetItem {
+                id: resp[base],
+                offset: resp[base + 1] as i8,
+            });
+        }
+        if out.is_empty() {
+            return Err(CoreError::Validation(format!(
+                "CMD 23 应答未包含偏差数据: {:02X?}",
+                resp
+            )));
+        }
+        Ok(out)
+    }
 }
+
+/// 手掰示教卸力（CMD 20）：官方上位机只发不读
+pub fn execute_unload(device_path: Option<&str>, servo_ids: &[u8], dry_run: bool) -> Result<()> {
+    if servo_ids.is_empty() {
+        return Err(CoreError::Validation("No servo IDs specified".to_string()));
+    }
+    if dry_run {
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = device_path;
+        return Err(CoreError::Validation(
+            "真机 USB-HID 卸力当前仅在 Windows 构建中启用；可先用 --dry-run 校验。".to_string(),
+        ));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = device_path;
+        let link = HidLink::open()?;
+        let mut args: Vec<u8> = Vec::with_capacity(servo_ids.len() + 1);
+        args.push(servo_ids.len() as u8);
+        args.extend_from_slice(servo_ids);
+        link.cmd_send(CMD_SERVO_UNLOAD, &args)
+    }
+}
+
+/// 擦除动作组（CMD 8），group_id = 255 表示全板擦除
+pub fn execute_erase(device_path: Option<&str>, group_id: u8, dry_run: bool) -> Result<()> {
+    if dry_run {
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = device_path;
+        return Err(CoreError::Validation(
+            "真机 USB-HID 擦除当前仅在 Windows 构建中启用；可先用 --dry-run 校验。".to_string(),
+        ));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = device_path;
+        let link = HidLink::open()?;
+        let resp = link.cmd_ack(CMD_ACTION_ERASE, &[group_id], 3000)?;
+        if resp.len() >= 4 && resp[3] == CMD_ACTION_ERASE {
+            Ok(())
+        } else {
+            Err(CoreError::Validation(format!(
+                "擦除应答异常: {:02X?}",
+                resp
+            )))
+        }
+    }
+}
+
+/// 运行已固化动作组（CMD 6：组号、执行次数 1、延迟 0）
+pub fn execute_run_group(device_path: Option<&str>, group_id: u8, dry_run: bool) -> Result<()> {
+    if dry_run {
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = device_path;
+        return Err(CoreError::Validation(
+            "真机 USB-HID 动作组运行当前仅在 Windows 构建中启用；可先用 --dry-run 校验。"
+                .to_string(),
+        ));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = device_path;
+        let link = HidLink::open()?;
+        link.cmd_send(CMD_ACTION_GROUP_RUN, &[group_id, 1, 0])
+    }
+}
+
+/// 停止当前动作（CMD 7，官方上位机参数为 7）
+pub fn execute_stop(device_path: Option<&str>, dry_run: bool) -> Result<()> {
+    if dry_run {
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = device_path;
+        return Err(CoreError::Validation(
+            "真机 USB-HID 停止当前仅在 Windows 构建中启用；可先用 --dry-run 校验。".to_string(),
+        ));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = device_path;
+        let link = HidLink::open()?;
+        link.cmd_send(CMD_ACTION_GROUP_STOP, &[7])
+    }
+}
+
 
 fn make_preview(command_name: &str, raw_bytes: Vec<u8>) -> HidPacketPreview {
     let hex_bytes = raw_bytes
@@ -462,51 +927,40 @@ pub fn probe_hid_candidates() -> Vec<HidDeviceCandidate> {
     #[cfg(target_os = "windows")]
     {
         let mut out = Vec::new();
-        // 通过 PowerShell CIM 探针枚举 PnP 硬件，强制 UTF-8 编码避免 Windows 中文系统 GBK 乱码
-        let ps_script = r#"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-CimInstance Win32_PnPEntity | Where-Object { $_.DeviceID -match 'VID_0483&PID_5750' } | ForEach-Object { "$($_.DeviceID)|$($_.Name)|$($_.Status)|$($_.Present)" }"#;
-        if let Ok(cmd_out) = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", ps_script])
-            .output()
-        {
-            let text = String::from_utf8_lossy(&cmd_out.stdout);
-            for line in text.lines() {
-                let trimmed = line.trim();
-                if trimmed.is_empty() {
-                    continue;
-                }
-                let parts: Vec<&str> = trimmed.split('|').collect();
-                if parts.is_empty() {
-                    continue;
-                }
-                let device_id = parts[0].to_string();
-                let status = parts.get(2).map(|s| s.to_string()).unwrap_or_else(|| "OK".to_string());
-                let present = parts.get(3).map(|s| s.trim().eq_ignore_ascii_case("true")).unwrap_or(true);
-
-                if present {
-                    let is_hid_interface = device_id.to_ascii_uppercase().starts_with("HID");
-                    let display_name = if is_hid_interface {
-                        "Hiwonder MM32F103 舵机控制板 (0x008C 条形码页)".to_string()
-                    } else {
-                        "Hiwonder MM32F103 硬件设备 (USB 节点)".to_string()
-                    };
+        // 用 hidapi 枚举真实 HID 接口路径（可直接打开），而不是 PnP DeviceID
+        if let Ok(api) = hidapi::HidApi::new() {
+            for info in api.device_list() {
+                if info.vendor_id() == 0x0483 && info.product_id() == 0x5750 {
+                    let path = info.path().to_string_lossy().into_owned();
+                    if out.iter().any(|c: &HidDeviceCandidate| c.path == path) {
+                        continue;
+                    }
                     out.push(HidDeviceCandidate {
-                        path: device_id,
-                        vendor_id: Some(0x0483),
-                        product_id: Some(0x5750),
-                        product_name: Some(display_name),
-                        manufacturer: Some("MindMotion SOC Solutions".to_string()),
+                        path,
+                        vendor_id: Some(info.vendor_id()),
+                        product_id: Some(info.product_id()),
+                        product_name: Some(
+                            info.product_string()
+                                .map(|s| s.to_string())
+                                .unwrap_or_else(|| "Hiwonder MM32F103 舵机控制板".to_string()),
+                        ),
+                        manufacturer: Some(
+                            info.manufacturer_string()
+                                .map(|s| s.to_string())
+                                .unwrap_or_else(|| "MindMotion / Hiwonder".to_string()),
+                        ),
                         hiwonder_hint: true,
                         experimental_note: format!(
-                            "官方 MM32F103 舵机控制板 (VID:0x0483, PID:0x5750, 状态: {}, 接口: {})",
-                            status,
-                            if is_hid_interface { "HID" } else { "USB" }
+                            "真实 HID 接口 0x{:04X}:0x{:04X} · usage_page=0x{:04X} · interface={}",
+                            info.vendor_id(),
+                            info.product_id(),
+                            info.usage_page(),
+                            info.interface_number()
                         ),
                     });
                 }
             }
         }
-        // 优先将 HID 接口排在最前
-        out.sort_by(|a, b| b.path.to_ascii_uppercase().starts_with("HID").cmp(&a.path.to_ascii_uppercase().starts_with("HID")));
         out
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -521,7 +975,7 @@ pub fn experimental_send_packet(
     packet: HidPacketPreview,
     dry_run: bool,
 ) -> Result<HidExperimentalResult> {
-    if dry_run || device_path.map(|s| s.trim().is_empty()).unwrap_or(true) {
+    if dry_run {
         return Ok(HidExperimentalResult {
             simulated_only: true,
             written_bytes: 0,
@@ -530,28 +984,32 @@ pub fn experimental_send_packet(
         });
     }
 
-    let path = device_path.unwrap().trim();
-    if !Path::new(path).exists() {
-        return Err(CoreError::NotFound(format!(
-            "HID device path not found: {}",
-            path
-        )));
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = device_path;
+        return Err(CoreError::Validation(
+            "真机 USB-HID 发送当前仅在 Windows 构建中启用；可先用 --dry-run 校验报文。".to_string(),
+        ));
     }
 
-    let mut report = [0u8; 65];
-    report[0] = 0x00; // default HID report ID
-    let copy_len = packet.raw_bytes.len().min(64);
-    report[1..1 + copy_len].copy_from_slice(&packet.raw_bytes[..copy_len]);
-
-    let mut file = OpenOptions::new().write(true).open(path)?;
-    let written = file.write(&report)?;
-    Ok(HidExperimentalResult {
-        simulated_only: false,
-        written_bytes: written,
-        status_message: format!("已向 {} 写入 {} 字节 HID 报告", path, written),
-        packet,
-    })
+    #[cfg(target_os = "windows")]
+    {
+        let _ = device_path;
+        let link = HidLink::open()?;
+        link.send_raw_frame(&packet.raw_bytes)?;
+        Ok(HidExperimentalResult {
+            simulated_only: false,
+            written_bytes: packet.raw_bytes.len(),
+            status_message: format!(
+                "已通过 {} 向实体舵机板写入 {} 字节 HID 报文",
+                link.path,
+                packet.raw_bytes.len()
+            ),
+            packet,
+        })
+    }
 }
+
 
 #[cfg(test)]
 mod tests {

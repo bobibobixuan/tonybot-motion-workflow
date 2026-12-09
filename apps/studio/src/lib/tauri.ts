@@ -25,6 +25,11 @@ import type {
   ServoPosItem,
   SpliceSegmentInput,
   StudioBootstrap,
+  TcpActionReport,
+  TcpDiscoveredDevice,
+  TcpCueProgram,
+  TcpDispatchResult,
+  TcpRunReport,
   WiredPlaybackReport,
 } from "../types/studio";
 
@@ -164,6 +169,34 @@ export const api = {
   fleetPlayCueProgram: (program: CueProgram, roster: DeviceRosterItem[]) =>
     callBackend<CueRunReport>("fleet_play_cue_program", { program, roster }),
   fleetAbortCue: () => callBackend<void>("fleet_abort_cue"),
+
+  // TCP real-time fleet (new firmware)
+  fleetTcpStatus: (ip: string) => callBackend<string | null>("fleet_tcp_status", { ip }),
+  fleetTcpPing: (ip: string) => callBackend<string>("fleet_tcp_ping", { ip }),
+  fleetTcpDiscover: (timeoutMs: number, hints: string[]) =>
+    callBackend<TcpDiscoveredDevice[]>("fleet_tcp_discover", { timeoutMs, hints }),
+  fleetTcpSendPose: (targets: [string, string][], pose: number[], durationMs: number) =>
+    callBackend<TcpDispatchResult[]>("fleet_tcp_send_pose", { targets, pose, durationMs }),
+  fleetTcpEmergencyStop: (targets: [string, string][]) =>
+    callBackend<TcpDispatchResult[]>("fleet_tcp_emergency_stop", { targets }),
+  fleetTcpPlayCue: (program: TcpCueProgram, roster: [string, string, string][]) =>
+    callBackend<TcpRunReport>("fleet_tcp_play_cue", { program, roster }),
+  fleetTcpRunAction: (targets: [string, string][], group: number, repeat: number) =>
+    callBackend<TcpDispatchResult[]>("fleet_tcp_run_action", { targets, group, repeat }),
+  fleetTcpRunActionProbed: (
+    targets: [string, string][],
+    group: number,
+    repeat: number,
+    probeMs: number
+  ) =>
+    callBackend<TcpActionReport[]>("fleet_tcp_run_action_probed", {
+      targets,
+      group,
+      repeat,
+      probeMs,
+    }),
+  fleetTcpStopAction: (targets: [string, string][]) =>
+    callBackend<TcpDispatchResult[]>("fleet_tcp_stop_action", { targets }),
 
   // Module 2+: Reverse-engineered Hardware Flash, Hand-teaching & Bundled Actions
   hidBurnActionToFlash: (

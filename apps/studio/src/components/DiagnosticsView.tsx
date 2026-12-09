@@ -35,7 +35,7 @@ import type {
 interface Props {
   roster: DeviceRosterItem[];
   onRosterChange: (next: DeviceRosterItem[]) => void;
-  onNavigateTab: (tab: "esp32" | "actions" | "fleet") => void;
+  onNavigateTab: (tab: "esp32" | "actions" | "tcp") => void;
 }
 
 export const DiagnosticsView: React.FC<Props> = ({
@@ -624,7 +624,7 @@ export const DiagnosticsView: React.FC<Props> = ({
                   局域网已发现 {onlineRobots.length} 台机器人正在响应心跳
                 </div>
                 <button
-                  onClick={() => onNavigateTab("fleet")}
+                  onClick={() => onNavigateTab("tcp")}
                   className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition cursor-pointer"
                 >
                   <span>直达群控调度中心</span>

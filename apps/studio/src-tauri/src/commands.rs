@@ -1,13 +1,14 @@
 use chrono::Utc;
 use hiwonder_core::{
-    catalog, esp32_repl, fleet_udp, hid_servo,
+    catalog, esp32_repl, fleet_tcp, fleet_udp, hid_servo,
     models::{
         CommandSpec, CueProgram, CueRunReport, DeviceCalibration, DeviceRosterItem,
         DiscoveredDevice, DispatchResult, DispatchTarget, Esp32Config, Esp32Profile,
         FlashBurnReport, HidDeviceCandidate, HidExperimentalResult, HidPacketPreview,
         OfficialActionFull, OfficialActionIndex, RobAction, RobotModel, SafetyReport,
         SerialPortInfoDto, SerialProbeResult, SerialUploadReport, ServoMapDocument,
-        ServoOffsetItem, ServoPosItem, SpliceSegmentInput, WiredPlaybackReport,
+        ServoOffsetItem, ServoPosItem, SpliceSegmentInput, TcpActionReport, TcpCueProgram,
+        TcpDiscoveredDevice, TcpDispatchResult, TcpRunReport, WiredPlaybackReport,
     },
     rob_codec, rob_safety, scheduler, store,
 };
@@ -271,7 +272,8 @@ pub fn rob_splice_official(
 ) -> Result<RobAction, String> {
     let mut loaded = Vec::with_capacity(segments.len());
     for seg in segments {
-        let action = catalog::load_official_action(&state.paths, &seg.action_slug).map_err(map_err)?;
+        let action =
+            catalog::load_official_action(&state.paths, &seg.action_slug).map_err(map_err)?;
         loaded.push((action, seg));
     }
     rob_codec::splice_official_segments(&name, &loaded).map_err(map_err)
@@ -328,7 +330,17 @@ pub fn hid_experimental_unload(
     dry_run: bool,
 ) -> Result<HidExperimentalResult, String> {
     let pkt = hid_servo::build_servo_unload_packet(&servo_ids).map_err(map_err)?;
-    hid_servo::experimental_send_packet(device_path.as_deref(), pkt, dry_run).map_err(map_err)
+    hid_servo::execute_unload(device_path.as_deref(), &servo_ids, dry_run).map_err(map_err)?;
+    Ok(HidExperimentalResult {
+        simulated_only: dry_run,
+        written_bytes: if dry_run { 0 } else { pkt.raw_bytes.len() },
+        status_message: if dry_run {
+            "干跑校验：CMD 20 卸力报文已生成（未发送）".to_string()
+        } else {
+            "手掰示教已开启：CMD 20 已写入控制板，舵机扭矩已释放".to_string()
+        },
+        packet: pkt,
+    })
 }
 
 #[tauri::command]
@@ -380,10 +392,14 @@ pub async fn fleet_dispatch_command(
 }
 
 #[tauri::command]
-pub async fn fleet_emergency_stop(targets: Vec<DispatchTarget>) -> Result<Vec<DispatchResult>, String> {
-    tauri::async_runtime::spawn_blocking(move || fleet_udp::emergency_stop(&targets).map_err(map_err))
-        .await
-        .map_err(map_err)?
+pub async fn fleet_emergency_stop(
+    targets: Vec<DispatchTarget>,
+) -> Result<Vec<DispatchResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        fleet_udp::emergency_stop(&targets).map_err(map_err)
+    })
+    .await
+    .map_err(map_err)?
 }
 
 #[tauri::command]
@@ -417,13 +433,124 @@ pub fn fleet_abort_cue(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+pub async fn fleet_tcp_status(ip: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        match fleet_tcp::ping_retry(&ip, 1) {
+            Ok(mac) => Ok(Some(mac)),
+            Err(_) => Ok(None),
+        }
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+pub async fn fleet_tcp_ping(ip: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || fleet_tcp::ping_retry(&ip, 3).map_err(map_err))
+        .await
+        .map_err(map_err)?
+}
+
+#[tauri::command]
+pub async fn fleet_tcp_discover(
+    timeout_ms: u64,
+    hints: Vec<String>,
+) -> Result<Vec<TcpDiscoveredDevice>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        fleet_tcp::discover(timeout_ms, &hints).map_err(map_err)
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+pub async fn fleet_tcp_send_pose(
+    targets: Vec<(String, String)>,
+    pose: Vec<u16>,
+    duration_ms: u16,
+) -> Result<Vec<TcpDispatchResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok::<_, String>(fleet_tcp::dispatch_pose(&targets, &pose, duration_ms, 1))
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+pub async fn fleet_tcp_emergency_stop(
+    targets: Vec<(String, String)>,
+) -> Result<Vec<TcpDispatchResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok::<_, String>(fleet_tcp::emergency_stop(&targets, 1))
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+pub async fn fleet_tcp_run_action(
+    targets: Vec<(String, String)>,
+    group: u8,
+    repeat: u16,
+) -> Result<Vec<TcpDispatchResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok::<_, String>(fleet_tcp::run_action_group(&targets, group, repeat, 1))
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+pub async fn fleet_tcp_run_action_probed(
+    targets: Vec<(String, String)>,
+    group: u8,
+    repeat: u16,
+    probe_ms: u64,
+) -> Result<Vec<TcpActionReport>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok::<_, String>(fleet_tcp::run_action_group_probed(
+            &targets, group, repeat, 1, probe_ms,
+        ))
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+pub async fn fleet_tcp_stop_action(
+    targets: Vec<(String, String)>,
+) -> Result<Vec<TcpDispatchResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok::<_, String>(fleet_tcp::stop_action_group(&targets, 1))
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
+pub async fn fleet_tcp_play_cue(
+    state: State<'_, AppState>,
+    program: TcpCueProgram,
+    roster: Vec<(String, String, String)>,
+) -> Result<TcpRunReport, String> {
+    state.cue_abort.store(false, Ordering::SeqCst);
+    let abort_flag = Arc::clone(&state.cue_abort);
+    tauri::async_runtime::spawn_blocking(move || {
+        fleet_tcp::play_tcp_cue(&program, &roster, &abort_flag).map_err(map_err)
+    })
+    .await
+    .map_err(map_err)?
+}
+
+#[tauri::command]
 pub fn hid_burn_action_to_flash(
     device_path: Option<String>,
     group_id: u8,
     action: RobAction,
     dry_run: bool,
 ) -> Result<FlashBurnReport, String> {
-    hid_servo::execute_flash_download(device_path.as_deref(), group_id, &action, dry_run).map_err(map_err)
+    hid_servo::execute_flash_download(device_path.as_deref(), group_id, &action, dry_run)
+        .map_err(map_err)
 }
 
 #[tauri::command]
@@ -433,7 +560,24 @@ pub fn hid_erase_action_group(
     dry_run: bool,
 ) -> Result<HidExperimentalResult, String> {
     let pkt = hid_servo::build_action_erase_packet(group_id);
-    hid_servo::experimental_send_packet(device_path.as_deref(), pkt, dry_run).map_err(map_err)
+    hid_servo::execute_erase(device_path.as_deref(), group_id, dry_run).map_err(map_err)?;
+    Ok(HidExperimentalResult {
+        simulated_only: dry_run,
+        written_bytes: if dry_run { 0 } else { pkt.raw_bytes.len() },
+        status_message: if dry_run {
+            "干跑校验：擦除报文已生成（未发送）".to_string()
+        } else {
+            format!(
+                "擦除成功（CMD 8 设备应答已确认）：{}",
+                if group_id == 255 {
+                    "全板 0-230 组".to_string()
+                } else {
+                    format!("#{}", group_id)
+                }
+            )
+        },
+        packet: pkt,
+    })
 }
 
 #[tauri::command]
@@ -442,7 +586,8 @@ pub fn hid_capture_hand_teaching(
     servo_ids: Vec<u8>,
     dry_run: bool,
 ) -> Result<Vec<ServoPosItem>, String> {
-    hid_servo::execute_hand_teaching_capture(device_path.as_deref(), &servo_ids, dry_run).map_err(map_err)
+    hid_servo::execute_hand_teaching_capture(device_path.as_deref(), &servo_ids, dry_run)
+        .map_err(map_err)
 }
 
 #[tauri::command]
@@ -495,8 +640,15 @@ pub fn rob_list_bundled_actions(state: State<'_, AppState>) -> Result<Vec<String
 }
 
 #[tauri::command]
-pub fn rob_load_bundled_action(state: State<'_, AppState>, filename: String) -> Result<RobAction, String> {
-    let path = state.paths.resources_dir.join("tonybot/rob-files").join(&filename);
+pub fn rob_load_bundled_action(
+    state: State<'_, AppState>,
+    filename: String,
+) -> Result<RobAction, String> {
+    let path = state
+        .paths
+        .resources_dir
+        .join("tonybot/rob-files")
+        .join(&filename);
     if !path.exists() {
         return Err(format!("Bundled action file not found: {}", filename));
     }
@@ -507,5 +659,3 @@ pub fn rob_load_bundled_action(state: State<'_, AppState>, filename: String) -> 
         .unwrap_or(&filename);
     rob_codec::parse_rob_bytes(&bytes, stem).map_err(map_err)
 }
-
-

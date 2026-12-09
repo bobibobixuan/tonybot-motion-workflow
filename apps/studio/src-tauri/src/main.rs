@@ -8,6 +8,16 @@ use std::sync::{atomic::AtomicBool, Arc, Mutex};
 use tauri::Manager;
 
 fn main() {
+    // Keep WebView2's user data next to the executable: some Windows profiles
+    // deny WebView2 access to %LOCALAPPDATA%, which makes webview creation fail.
+    if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("webview-data"));
+            }
+        }
+    }
+
     tauri::Builder::default()
         .setup(|app| {
             let resource_dir = app.path().resource_dir().ok().map(|p| p.join("resources"));
@@ -58,6 +68,15 @@ fn main() {
             commands::fleet_save_cue_programs,
             commands::fleet_play_cue_program,
             commands::fleet_abort_cue,
+            commands::fleet_tcp_ping,
+            commands::fleet_tcp_status,
+            commands::fleet_tcp_discover,
+            commands::fleet_tcp_send_pose,
+            commands::fleet_tcp_emergency_stop,
+            commands::fleet_tcp_run_action,
+            commands::fleet_tcp_run_action_probed,
+            commands::fleet_tcp_stop_action,
+            commands::fleet_tcp_play_cue,
             commands::hid_burn_action_to_flash,
             commands::hid_erase_action_group,
             commands::hid_capture_hand_teaching,
@@ -70,4 +89,3 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("error while running Hiwonder Studio");
 }
-

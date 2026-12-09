@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 0.7.15 — Studio 群控调度中心合并与 TCP 实时控制
+
+- 合并 UDP / TCP 两个群控调度入口为单一「群控调度」中心；新增 TCP 实时帧、板载动作组播放、IMU 执行确认、可视化 cue 时间线、官方动作库检索、台账管理与实时在线/RTT。
+- 固件侧：看门狗在动作组播放期间挂起，WiFi 自动重连，UDP 发现，断线与闲置连接处理。
+- 详见 `changelog/0.7.15.md` 与 `apps/studio/CHANGELOG.md`。
+
 ### Added
 
 - **独立可维护模拟子包 `packages/tonybot-sim`（`@avorenq/tonybot-sim`）**：

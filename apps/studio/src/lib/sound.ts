@@ -2,6 +2,7 @@
 
 class SoundController {
   private ctx: AudioContext | null = null;
+  private musicOscillators: OscillatorNode[] = [];
   public enabled: boolean = true;
 
   private getContext(): AudioContext | null {
@@ -150,6 +151,52 @@ class SoundController {
     } catch {
       // AudioContext policy fallback
     }
+  }
+
+  // Short musical cue for scheduled fleet tasks (algorithmic, no audio asset)
+  music() {
+    if (!this.enabled) return;
+    try {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      this.stopMusic();
+
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 659.25, 587.33, 783.99];
+      const stepSec = 0.2;
+      notes.forEach((freq, idx) => {
+        const start = now + idx * stepSec;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, start);
+
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(0.045, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.36);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(start);
+        osc.stop(start + 0.38);
+        this.musicOscillators.push(osc);
+      });
+    } catch {
+      // AudioContext policy fallback
+    }
+  }
+
+  stopMusic() {
+    for (const osc of this.musicOscillators) {
+      try {
+        osc.stop();
+      } catch {
+        // Already stopped
+      }
+    }
+    this.musicOscillators = [];
   }
 }
 

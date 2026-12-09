@@ -1,11 +1,50 @@
 use hiwonder_core::{
-    esp32_repl, fleet_udp, hid_servo,
+    config as comm_cfg, esp32_repl, fleet_udp, hid_servo,
     models::{DispatchTarget, RobotModel},
     rob_codec, rob_safety,
 };
 use std::env;
 use std::fs;
 use std::path::Path;
+
+/// 编译期配置：来自 `hiwonder-core/src/config.rs`，修改后 cargo build 会重新编译 Rust 源码
+fn config_default_group() -> u8 {
+    comm_cfg::DEFAULT_GROUP
+}
+
+fn config_rob_file() -> String {
+    resolve_path(comm_cfg::ROB_FILE)
+}
+
+fn config_ack_timeout_ms() -> i32 {
+    comm_cfg::ACK_TIMEOUT_MS
+}
+
+/// 配置里的相对路径按“仓库根目录”兜底解析
+fn resolve_path(p: &str) -> String {
+    if Path::new(p).exists() {
+        return p.to_string();
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let cand = root.join(p);
+    if cand.exists() {
+        return normalize_path(&cand);
+    }
+    p.to_string()
+}
+
+fn normalize_path(p: &Path) -> String {
+    let mut out = std::path::PathBuf::new();
+    for comp in p.components() {
+        match comp {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out.to_string_lossy().into_owned()
+}
 
 fn print_help() {
     println!(
@@ -74,6 +113,15 @@ fn print_help() {
         --hid <设备路径>      可选
         --dry-run             可选
 
+    run                       运行已固化到控制板 Flash 的动作组 (CMD 6)
+        --id/--group <编号>   必填，动作组编号 (0-230)
+        --hid <设备路径>      可选（Windows 下自动枚举控制接口）
+        --dry-run             可选
+
+    hid-stop                  停止当前正在执行的动作 (CMD 7)
+        --hid <设备路径>      可选
+        --dry-run             可选
+
 示例:
     hiwonder-cli scan
     hiwonder-cli play resources/tonybot/rob-files/9号挥手.rob --port COM5
@@ -82,6 +130,7 @@ fn print_help() {
     hiwonder-cli erase --id 120
     hiwonder-cli unload
     hiwonder-cli read-pos
+    hiwonder-cli run --group 230
     hiwonder-cli stop
     hiwonder-cli ports
     hiwonder-cli probe --port COM5
@@ -110,6 +159,8 @@ fn main() {
         "erase" => handle_erase(&args[2..]),
         "unload" => handle_unload(&args[2..]),
         "read-pos" => handle_read_pos(&args[2..]),
+        "run" => handle_run(&args[2..]),
+        "hid-stop" => handle_hid_stop(&args[2..]),
         "help" | "--help" | "-h" => print_help(),
         other => {
             eprintln!("[!] 未知子命令: '{}'", other);
@@ -136,8 +187,12 @@ fn handle_scan(args: &[String]) {
     let broadcast = get_arg_val(args, "--ip").unwrap_or_else(|| "255.255.255.255".to_string());
     let timeout_ms: u64 = get_arg_val(args, "--timeout")
         .and_then(|s| s.parse().ok())
-        .unwrap_or(1200);
+        .unwrap_or(fleet_udp::SCAN_TIMEOUT_MS_DEFAULT);
 
+    println!(
+        "[*] UDP 通用参数: SCAN_TIMEOUT_MS_DEFAULT={}",
+        fleet_udp::SCAN_TIMEOUT_MS_DEFAULT
+    );
     println!(
         "[+] 正在局域网扫描机器人 (UDP 9025/9027, 广播地址: {}, 超时: {}ms)...",
         broadcast, timeout_ms
@@ -198,11 +253,16 @@ fn handle_dispatch(args: &[String]) {
 
     let copies: u8 = get_arg_val(args, "--copies")
         .and_then(|s| s.parse().ok())
-        .unwrap_or(3);
+        .unwrap_or(fleet_udp::DISPATCH_COPIES_DEFAULT);
 
     let delay_ms: u64 = get_arg_val(args, "--delay")
         .and_then(|s| s.parse().ok())
         .unwrap_or(35);
+
+    println!(
+        "[*] UDP 通用参数: DISPATCH_COPIES_DEFAULT={}",
+        fleet_udp::DISPATCH_COPIES_DEFAULT
+    );
 
     let target = DispatchTarget {
         ip: ip.clone(),
@@ -579,22 +639,38 @@ fn handle_flash(args: &[String]) {
     let file_path = match get_arg_val(args, "--file").or_else(|| args.iter().find(|a| !a.starts_with("--")).cloned()) {
         Some(f) => f,
         None => {
-            eprintln!("[ERR] 缺少必要参数: <文件路径.rob> (或 --file <文件路径>)");
-            std::process::exit(1);
+            let f = config_rob_file();
+            println!("[*] 未指定 --file，使用编译期配置默认动作文件: {}", f);
+            f
         }
     };
 
     let group_id: u8 = match get_arg_val(args, "--group").or_else(|| get_arg_val(args, "--id")).and_then(|s| s.parse().ok()) {
         Some(id) if id <= 230 => id,
         _ => {
-            eprintln!("[ERR] 必须通过 --group 或 --id 指定有效的动作组编号 (0-230)");
-            std::process::exit(1);
+            let id = config_default_group();
+            if id > 230 {
+                eprintln!("[ERR] 编译期配置的 DEFAULT_GROUP 非法: {} (应为 0-230)", id);
+                std::process::exit(1);
+            }
+            println!("[*] 未指定 --group，使用编译期配置默认动作组 #{}", id);
+            id
         }
     };
 
     let hid_path = get_arg_val(args, "--hid");
+    let file_path = resolve_path(&file_path);
     let dry_run = has_flag(args, "--dry-run");
+    let ack_timeout_ms = config_ack_timeout_ms();
 
+    println!(
+        "[*] 编译期通信配置生效: DEFAULT_GROUP={} | ACK_TIMEOUT_MS={} | ROB_FILE={}",
+        comm_cfg::DEFAULT_GROUP, comm_cfg::ACK_TIMEOUT_MS, comm_cfg::ROB_FILE
+    );
+    println!(
+        "[*] HID 通用参数: HID_LOG_LEVEL={} | HID_FRAME_GAP_MS={}",
+        hid_servo::HID_LOG_LEVEL, hid_servo::HID_FRAME_GAP_MS
+    );
     println!(
         "[+] 正在准备烧录动作文件: '{}' -> 动作组 #{} (模式: {})...",
         file_path,
@@ -623,12 +699,25 @@ fn handle_flash(args: &[String]) {
         }
     };
 
-    match hid_servo::execute_flash_download(hid_path.as_deref(), group_id, &action, dry_run) {
+    match hid_servo::execute_flash_download_with_timeout(
+        hid_path.as_deref(),
+        group_id,
+        &action,
+        dry_run,
+        ack_timeout_ms,
+    ) {
         Ok(rep) => {
-            println!(
-                "[OK] 烧录完成: 动作='{}' | 帧数={} | 5 阶段共发 {} 包",
-                rep.action_name, rep.frame_count, rep.packets_sent
-            );
+            if rep.dry_run {
+                println!(
+                    "[OK] 干跑校验通过: 动作='{}' | 帧数={} | 5 阶段共发 {} 包（未写入硬件）",
+                    rep.action_name, rep.frame_count, rep.packets_sent
+                );
+            } else {
+                println!(
+                    "[OK] 真机烧录成功: 动作='{}' | 帧数={} | 5 阶段共发 {} 包（设备逐阶段应答已确认）",
+                    rep.action_name, rep.frame_count, rep.packets_sent
+                );
+            }
             println!("     回显: {}", rep.message);
         }
         Err(e) => {
@@ -667,10 +756,27 @@ fn handle_erase(args: &[String]) {
         if group_id == 255 { "全板 0-230 组".to_string() } else { format!("#{}", group_id) }
     );
 
-    let pkt = hid_servo::build_action_erase_packet(group_id);
-    match hid_servo::experimental_send_packet(hid_path.as_deref(), pkt, dry_run) {
-        Ok(res) => {
-            println!("[OK] 动作组擦除命令已发送: {}", res.status_message);
+    match hid_servo::execute_erase(hid_path.as_deref(), group_id, dry_run) {
+        Ok(()) => {
+            if dry_run {
+                println!(
+                    "[OK] 干跑校验通过：擦除报文已生成（未发送），目标={}",
+                    if group_id == 255 {
+                        "全板 0-230 组".to_string()
+                    } else {
+                        format!("#{}", group_id)
+                    }
+                );
+            } else {
+                println!(
+                    "[OK] 动作组擦除成功 (CMD 8 设备应答已确认): 目标={}",
+                    if group_id == 255 {
+                        "全板 0-230 组".to_string()
+                    } else {
+                        format!("#{}", group_id)
+                    }
+                );
+            }
         }
         Err(e) => {
             eprintln!("[ERR] 动作组擦除失败: {}", e);
@@ -686,18 +792,16 @@ fn handle_unload(args: &[String]) {
     let all_16_servos: Vec<u8> = (1..=16).collect();
     println!("[+] 正在发送手掰示教释放指令 (CMD 20, 卸载全部 16 舵机扭矩)...");
 
-    match hid_servo::build_servo_unload_packet(&all_16_servos) {
-        Ok(pkt) => match hid_servo::experimental_send_packet(hid_path.as_deref(), pkt, dry_run) {
-            Ok(res) => {
-                println!("[OK] 手掰示教已开启 (舵机已掉电松弛): {}", res.status_message);
+    match hid_servo::execute_unload(hid_path.as_deref(), &all_16_servos, dry_run) {
+        Ok(()) => {
+            if dry_run {
+                println!("[OK] 干跑校验通过：CMD 20 卸力报文已生成（未发送）");
+            } else {
+                println!("[OK] 手掰示教已开启：CMD 20 卸力指令已通过 HID 写入控制板，舵机已掉电松弛");
             }
-            Err(e) => {
-                eprintln!("[ERR] 发送手掰卸力指令失败: {}", e);
-                std::process::exit(1);
-            }
-        },
+        }
         Err(e) => {
-            eprintln!("[ERR] 构建报文失败: {}", e);
+            eprintln!("[ERR] 发送手掰卸力指令失败: {}", e);
             std::process::exit(1);
         }
     }
@@ -712,13 +816,67 @@ fn handle_read_pos(args: &[String]) {
 
     match hid_servo::execute_hand_teaching_capture(hid_path.as_deref(), &all_16_servos, dry_run) {
         Ok(items) => {
-            println!("[OK] 成功读取 16 路舵机角度姿态:");
+            if dry_run {
+                println!("[OK] 干跑模拟数据（未连接硬件，真实值需去掉 --dry-run）:");
+            } else {
+                println!("[OK] 成功读取 16 路舵机角度姿态（CMD 21 设备应答）:");
+            }
             for it in items {
                 println!("    ID #{:<2}: {:>4} (对应角度: {:.1}°)", it.id, it.position, (it.position as f32 - 500.0) * 0.24);
             }
         }
         Err(e) => {
             eprintln!("[ERR] 回读舵机角度失败: {}", e);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn handle_run(args: &[String]) {
+    let group_id: u8 = match get_arg_val(args, "--group")
+        .or_else(|| get_arg_val(args, "--id"))
+        .and_then(|s| s.parse().ok())
+    {
+        Some(id) if id <= 230 => id,
+        _ => {
+            let id = config_default_group();
+            if id > 230 {
+                eprintln!("[ERR] 编译期配置的 DEFAULT_GROUP 非法: {} (应为 0-230)", id);
+                std::process::exit(1);
+            }
+            println!("[*] 未指定 --group，使用编译期配置默认动作组 #{}", id);
+            id
+        }
+    };
+
+    let hid_path = get_arg_val(args, "--hid");
+    let dry_run = has_flag(args, "--dry-run");
+
+    println!("[+] 正在通过 HID 下发动作组 #{} 运行指令 (CMD 6)...", group_id);
+    match hid_servo::execute_run_group(hid_path.as_deref(), group_id, dry_run) {
+        Ok(()) => {
+            if dry_run {
+                println!("[OK] 干跑校验通过：动作组 #{} 运行报文已生成（未发送）", group_id);
+            } else {
+                println!("[OK] 动作组 #{} 运行指令已发送（CMD|6|{}|$）", group_id, group_id);
+            }
+        }
+        Err(e) => {
+            eprintln!("[ERR] 动作组运行失败: {}", e);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn handle_hid_stop(args: &[String]) {
+    let hid_path = get_arg_val(args, "--hid");
+    let dry_run = has_flag(args, "--dry-run");
+
+    println!("[+] 正在通过 HID 发送停止指令 (CMD 7)...");
+    match hid_servo::execute_stop(hid_path.as_deref(), dry_run) {
+        Ok(()) => println!("[OK] 停止指令已发送"),
+        Err(e) => {
+            eprintln!("[ERR] 停止动作失败: {}", e);
             std::process::exit(1);
         }
     }

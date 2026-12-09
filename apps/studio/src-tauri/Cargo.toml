@@ -15,6 +15,9 @@ edition = "2021"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
 [dependencies]
 chrono = "0.4"
 hiwonder-core = { path = "crates/hiwonder-core" }

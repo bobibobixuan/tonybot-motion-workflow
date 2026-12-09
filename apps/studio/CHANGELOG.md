@@ -2,6 +2,23 @@
 
 All notable changes to **Hiwonder Studio** are documented in this file.
 
+## [Unreleased] — TCP 实时群控
+
+### Added
+- **TCP 实时群控模块**（`fleet_tcp.rs` + `TcpFleetView.tsx`）：
+  - 40 字节实时关节帧（`RT` + seq + duration + 16 舵机目标）与 12 字节 ACK（seq + status + IMU pitch/roll）。
+  - 握手探测（`HI` → `ID` + MAC）、单帧下发、全员急停、cue 时间线同步播放。
+  - **板载动作组播放**：`AG`（组号 + 次数）/ `AS`（停止）指令，ESP32 转发 `runActionGroup` 给 MM32，整段动作由舵机板 Flash 自行播放，避免逐帧下发。
+  - 每个目标独立短连接（固件只接受单连接），并行下发 + 逐机 ACK 统计。
+  - 新增顶部导航页「TCP 实时群控」，复用群控台账，支持姿态 JSON 下发、动作组播放、cue JSON 时间线、中止与急停。
+- Rust models 新增 `TcpDispatchResult` / `TcpCueProgram` / `TcpRunReport` 等结构；Tauri 命令与前端 API 同步接入。
+
+### Notes
+- 该模块对接运行 TCP+ACK 固件的 ESP32（端口 9028），与原 UDP 9025/9027 群控互不替代。
+- 编译说明：MSVC 在 debug profile 下 `-Z7` 会触发 D8050（`c1.dll` 调试记录错误），用 `CARGO_PROFILE_DEV_DEBUG=0` 规避；release 编译不受影响。
+- 必须用 `npx tauri build --target x86_64-pc-windows-msvc --no-bundle --ignore-version-mismatches` 打包（直接 `cargo build` 只会装入 `devUrl`，运行后 WebView 显示 `localhost 拒绝连接`）；`--ignore-version-mismatches` 用于跳过 `@tauri-apps/api 2.13` 与 Rust `tauri 2.12.5` 的版本检查。本机已完成构建并替换 `release/hiwonder-studio.exe`（旧版备份为 `.bak`），同时重编 `release/hiwonder-cli.exe`；已截图确认新 UI 正常加载。
+- 验证：前端 `tsc --noEmit && vite build` 通过（2092 模块）；`cargo test -p hiwonder-core` 17/18 通过（唯一失败项 `catalog::tests::loads_bundled_catalog_and_servo_map` 因本机沙箱读取资源目录 PermissionDenied，与本次改动无关）；新模块真机验证握手与姿态 ACK 正常。
+
 ## [0.2.0] - 2026-11-16
 
 ### Added

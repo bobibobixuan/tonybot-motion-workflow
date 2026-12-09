@@ -1,14 +1,18 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  Music2,
   OctagonAlert,
   Play,
   Plus,
   Radio,
   Save,
+  Send,
+  Timer,
   Trash2,
   Zap,
 } from "lucide-react";
+import { sound } from "../lib/sound";
 import { api, isTauriRuntime } from "../lib/tauri";
 import type {
   CommandSpec,
@@ -49,6 +53,15 @@ export const FleetSchedulerView: React.FC<Props> = ({
   const [dispatchLogs, setDispatchLogs] = useState<DispatchResult[]>([]);
   const [cueReport, setCueReport] = useState<CueRunReport | null>(null);
   const [statusMsg, setStatusMsg] = useState<string>("");
+  const [delaySeconds, setDelaySeconds] = useState<number>(5);
+  const [alsoDispatch, setAlsoDispatch] = useState<boolean>(true);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [scheduledLabel, setScheduledLabel] = useState<string>("");
+  const [musicFile, setMusicFile] = useState<File | null>(null);
+  const musicTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownTickRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const musicUrlRef = useRef<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -188,7 +201,113 @@ export const FleetSchedulerView: React.FC<Props> = ({
     }
   };
 
+  const stopUploadedMusic = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
+    }
+  };
+
+  const handleMusicFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    if (musicUrlRef.current) {
+      URL.revokeObjectURL(musicUrlRef.current);
+      musicUrlRef.current = null;
+    }
+    stopUploadedMusic();
+    if (file) {
+      musicUrlRef.current = URL.createObjectURL(file);
+      setMusicFile(file);
+      setStatusMsg(`已选择音乐：${file.name}`);
+    } else {
+      setMusicFile(null);
+    }
+  };
+
+  const previewMusic = () => {
+    if (!musicUrlRef.current) return;
+    stopUploadedMusic();
+    const audio = new Audio(musicUrlRef.current);
+    audioRef.current = audio;
+    void audio.play().catch((e) => setStatusMsg(`试听失败：${String(e)}`));
+  };
+
+  const cancelScheduledMusic = () => {
+    if (musicTimerRef.current !== null) {
+      clearTimeout(musicTimerRef.current);
+      musicTimerRef.current = null;
+    }
+    if (countdownTickRef.current !== null) {
+      clearInterval(countdownTickRef.current);
+      countdownTickRef.current = null;
+    }
+    stopUploadedMusic();
+    sound.stopMusic();
+    setCountdown(null);
+  };
+
+  useEffect(
+    () => () => {
+      cancelScheduledMusic();
+      if (musicUrlRef.current) URL.revokeObjectURL(musicUrlRef.current);
+    },
+    []
+  );
+
+  const handleSendDelayedTask = async () => {
+    const secs = Math.max(1, Math.min(600, Math.floor(delaySeconds) || 0));
+    cancelScheduledMusic();
+
+    if (alsoDispatch) {
+      const targets = toDispatchTargets(activeModel);
+      if (targets.length === 0) {
+        setStatusMsg(`台账中没有启用的 ${activeModel} 设备`);
+        return;
+      }
+      try {
+        setBusy(`发送延时任务「${customActionTitle || `动作 #${customActionId}`}」...`);
+        const res = await api.fleetDispatchCommand(targets, customActionId, customActionType);
+        setDispatchLogs(res);
+        const okCount = res.filter((r) => r.ok).length;
+        setStatusMsg(
+          `任务已发送：${okCount}/${res.length} 成功，${secs} 秒后自动播放音乐`
+        );
+      } catch (e) {
+        setStatusMsg(`任务群发失败：${String(e)}`);
+        return;
+      } finally {
+        setBusy(null);
+      }
+    } else {
+      setStatusMsg(`定时音乐已启动：${secs} 秒后自动播放音乐（不群发指令）`);
+    }
+
+    setScheduledLabel(alsoDispatch ? `CMD|${customActionType}|${customActionId}|$` : "仅音乐提示");
+    setCountdown(secs);
+    countdownTickRef.current = setInterval(() => {
+      setCountdown((c) => (c === null ? null : Math.max(0, c - 1)));
+    }, 1000);
+    musicTimerRef.current = setTimeout(() => {
+      if (musicUrlRef.current) {
+        const audio = new Audio(musicUrlRef.current);
+        audioRef.current = audio;
+        void audio.play().catch((e) => setStatusMsg(`音乐播放失败：${String(e)}`));
+      } else {
+        sound.music();
+      }
+      setCountdown(null);
+      musicTimerRef.current = null;
+      if (countdownTickRef.current !== null) {
+        clearInterval(countdownTickRef.current);
+        countdownTickRef.current = null;
+      }
+      setStatusMsg(`${secs} 秒到，已自动播放音乐提示`);
+    }, secs * 1000);
+  };
+
   const handleEmergencyStop = async () => {
+    cancelScheduledMusic();
     try {
       await api.fleetAbortCue();
       const targets = toDispatchTargets();
@@ -498,6 +617,92 @@ export const FleetSchedulerView: React.FC<Props> = ({
               placeholder="动作备注名称（如：171号军体拳）"
               className="w-full rounded bg-slate-900/80 border border-slate-800 px-2 py-0.5 text-[11px] text-slate-300"
             />
+          </div>
+
+          {/* Delayed task: dispatch now, auto-play music after x seconds */}
+          <div className="rounded-lg bg-slate-950/90 border border-amber-900/50 p-2 flex flex-col gap-1.5 shrink-0">
+            <div className="text-[11px] font-semibold text-amber-300 flex items-center justify-between">
+              <span className="flex items-center gap-1">
+                <Timer className="w-3 h-3 text-amber-400" /> 延时任务 · 自动播放音乐
+              </span>
+              <span className="text-[10px] text-slate-400 font-mono">
+                T+{delaySeconds}s → <Music2 className="w-3 h-3 inline" />
+              </span>
+            </div>
+            <div className="grid grid-cols-12 gap-1.5 text-xs items-center">
+              <label className="col-span-4 flex items-center gap-1 text-slate-400">
+                延时
+                <input
+                  type="number"
+                  min={1}
+                  max={600}
+                  value={delaySeconds}
+                  onChange={(e) =>
+                    setDelaySeconds(Math.max(1, Math.min(600, parseInt(e.target.value) || 1)))
+                  }
+                  className="w-full rounded bg-slate-900 border border-slate-700 px-1.5 py-1 text-slate-100 font-mono text-xs"
+                />
+                秒
+              </label>
+              <label className="col-span-5 flex items-center gap-1 text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={alsoDispatch}
+                  onChange={(e) => setAlsoDispatch(e.target.checked)}
+                />
+                同时群发当前动作
+              </label>
+              <button
+                onClick={() => void handleSendDelayedTask()}
+                disabled={!!busy}
+                className="col-span-3 rounded bg-amber-600 hover:bg-amber-500 text-white font-medium text-xs flex items-center justify-center gap-1 py-1 disabled:opacity-50"
+                title="发送任务后倒计时，到点自动播放音乐提示"
+              >
+                <Send className="w-3 h-3" /> 发任务
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer min-w-0">
+                <Music2 className="w-3 h-3 text-amber-400 shrink-0" />
+                <input
+                  type="file"
+                  accept="audio/*"
+                  onChange={handleMusicFileChange}
+                  className="hidden"
+                />
+                <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 shrink-0">
+                  {musicFile ? "更换音乐" : "上传音乐"}
+                </span>
+                <span
+                  className="truncate max-w-[120px] text-slate-300"
+                  title={musicFile?.name ?? "未选择时使用内置合成音"}
+                >
+                  {musicFile?.name ?? "未选（用合成音）"}
+                </span>
+              </label>
+              {musicFile && (
+                <button
+                  onClick={previewMusic}
+                  className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 shrink-0"
+                  title="试听已上传的音乐"
+                >
+                  试听
+                </button>
+              )}
+            </div>
+            {countdown !== null && (
+              <div className="flex items-center justify-between text-[11px] rounded bg-amber-950/40 border border-amber-800/50 px-2 py-1">
+                <span className="text-amber-200 animate-pulse">
+                  倒计时 {countdown}s · {scheduledLabel}
+                </span>
+                <button
+                  onClick={cancelScheduledMusic}
+                  className="text-slate-400 hover:text-rose-400"
+                >
+                  取消
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="text-[11px] font-semibold text-slate-400 flex items-center justify-between pt-1">

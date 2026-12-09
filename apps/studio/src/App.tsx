@@ -1,14 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { Activity, Cpu, Radio, Sliders, Volume2, VolumeX } from "lucide-react";
+import { Activity, Cpu, Sliders, Volume2, VolumeX, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ActionStudioView } from "./components/ActionStudioView";
 import { DiagnosticsView } from "./components/DiagnosticsView";
 import { Esp32ProvisionView } from "./components/Esp32ProvisionView";
-import { FleetSchedulerView } from "./components/FleetSchedulerView";
+import { TcpFleetView } from "./components/TcpFleetView";
 import { sound } from "./lib/sound";
 import { api, isTauriRuntime } from "./lib/tauri";
 import type {
-  CueProgram,
   DeviceRosterItem,
   Esp32Profile,
   OfficialActionIndex,
@@ -16,7 +15,7 @@ import type {
   ServoMapDocument,
 } from "./types/studio";
 
-type TabId = "esp32" | "actions" | "fleet" | "diagnostics";
+type TabId = "esp32" | "actions" | "tcp" | "diagnostics";
 
 const FALLBACK_SERVO_MAP: ServoMapDocument = {
   version: "0.7.6",
@@ -48,7 +47,6 @@ export const App: React.FC = () => {
     useState<OfficialActionIndex>(FALLBACK_OFFICIAL_INDEX);
   const [profiles, setProfiles] = useState<Esp32Profile[]>([]);
   const [roster, setRoster] = useState<DeviceRosterItem[]>([]);
-  const [cuePrograms, setCuePrograms] = useState<CueProgram[]>([]);
   const [banner, setBanner] = useState<string>("");
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 
@@ -76,7 +74,6 @@ export const App: React.FC = () => {
         setOfficialIndex(boot.officialIndex);
         setProfiles(boot.esp32Profiles);
         setRoster(boot.fleetRoster);
-        setCuePrograms(boot.cuePrograms);
       })
       .catch((err) => setBanner(`初始化资源失败：${String(err)}`));
   }, []);
@@ -87,7 +84,7 @@ export const App: React.FC = () => {
     model: RobotModel
   ) => {
     if (roster.some((r) => r.esp32Id === esp32Id)) {
-      setTab("fleet");
+      setTab("tcp");
       return;
     }
     const nextItem: DeviceRosterItem = {
@@ -107,7 +104,7 @@ export const App: React.FC = () => {
     if (isTauriRuntime()) {
       await api.fleetSaveRoster(next);
     }
-    setTab("fleet");
+    setTab("tcp");
   };
 
   return (
@@ -141,7 +138,7 @@ export const App: React.FC = () => {
           {[
             { id: "esp32" as TabId, label: "ESP32 配网写入", icon: Cpu, color: "text-sky-400", activeBg: "bg-sky-600" },
             { id: "actions" as TabId, label: "动作工作室", icon: Sliders, color: "text-amber-400", activeBg: "bg-amber-600" },
-            { id: "fleet" as TabId, label: `群控调度 (${roster.filter((r) => r.enabled).length})`, icon: Radio, color: "text-emerald-400", activeBg: "bg-emerald-600" },
+            { id: "tcp" as TabId, label: `群控调度 (${roster.filter((r) => r.enabled).length})`, icon: Zap, color: "text-emerald-400", activeBg: "bg-emerald-600" },
             { id: "diagnostics" as TabId, label: "设备自检拓扑", icon: Activity, color: "text-purple-400", activeBg: "bg-purple-600" },
           ].map((item) => {
             const Icon = item.icon;
@@ -214,13 +211,8 @@ export const App: React.FC = () => {
             {tab === "actions" && (
               <ActionStudioView servoMap={servoMap} officialIndex={officialIndex} />
             )}
-            {tab === "fleet" && (
-              <FleetSchedulerView
-                roster={roster}
-                onRosterChange={setRoster}
-                cuePrograms={cuePrograms}
-                onCueProgramsChange={setCuePrograms}
-              />
+            {tab === "tcp" && (
+              <TcpFleetView roster={roster} onRosterChange={setRoster} officialIndex={officialIndex} />
             )}
             {tab === "diagnostics" && (
               <DiagnosticsView
