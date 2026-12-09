@@ -2,7 +2,7 @@
 /**
  * Headless Rapier3D physics verifier & ACT-40 .rob compiler for Tonybot actions.
  *
- * Usage (from repository root `bot/`):
+ * Usage (from repository root `tonybot/`):
  *   node .agents/skills/tonybot-action-dev/scripts/sim-action.mjs <input.json|input.rob> [options]
  *
  * Options:
@@ -14,10 +14,13 @@
  *   --loops <num>     Number of consecutive cycles to simulate (default 1)
  *   --settle <sec>    Extra post-action settle duration in seconds (default 0.6)
  *   --strict-hardware Fail if any frame exceeds official aluminum-bracket envelope
+ *   --gentle          Enforce low-wear / clever-motion effort audit (low servo strain, low shock, 0 clip, 0 end-stop bang)
  *   --max-clip <mm>   Max allowed non-adjacent OBB self-collision depth in mm (default 4.0)
- *   --sim2real        Run 6-case Sim-to-Real domain-randomization stress matrix
- *                     (nominal, 2x loop, low-friction tile μ=0.45, 80% battery/stiffness,
- *                      1.2x inertia speed, and 1.5° sloped-floor perturbation)
+ *   --allow-head-impact Allow critical head/neck inverted ground-impact (ONLY for head-removed mat experiments)
+ *   --sim2real        Run 6-case Sim-to-Real domain-randomization stress matrix:
+ *                     loop_2x, low_friction_0.45, soft_servo_80pct,
+ *                     slow_0.75x, fast_1.2x, slope_1.5deg
+ *                     (keep in sync with the `matrix` array near line 369)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,7 +42,9 @@ function parseArgs(argv) {
     loops: 1,
     settle: 0.6,
     strictHardware: false,
+    gentle: false,
     maxClipMm: 4.0,
+    allowHeadImpact: false,
     sim2real: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -48,7 +53,9 @@ function parseArgs(argv) {
     else if (arg === '--trace') opts.trace = true;
     else if (arg === '--json') opts.json = true;
     else if (arg === '--strict-hardware') opts.strictHardware = true;
+    else if (arg === '--gentle') opts.gentle = true;
     else if (arg === '--max-clip') opts.maxClipMm = Number(argv[++i]);
+    else if (arg === '--allow-head-impact') opts.allowHeadImpact = true;
     else if (arg === '--sim2real') opts.sim2real = true;
     else if (arg === '--out') opts.out = argv[++i];
     else if (arg === '--speed') opts.speed = Number(argv[++i]);
@@ -114,14 +121,19 @@ async function main() {
     // 2. Static kinematic & envelope pre-checks
     const warnings = [];
     const staticErrors = [];
+    let maxRateRatio = 0;
+    let maxFrameL1 = 0;
+    let endstopHits = 0;
     if (frames.length > 510) staticErrors.push(`Frame count ${frames.length} exceeds ACT-40 limit 510`);
 
     for (let i = 0; i < frames.length; i++) {
       const f = frames[i];
       if (f.duration < 80) warnings.push(`f${i}: duration ${f.duration}ms < 80ms minimum dynamic frame`);
       const angles = poseToJointAngles(f.pose);
+      let frameL1 = 0;
       for (const servo of SERVO_LAYOUT) {
         const rawVal = f.pose[servo.channel];
+        if (rawVal <= 20 || rawVal >= 980) endstopHits++;
         if (rawVal < 0 || rawVal > 1000) {
           staticErrors.push(`f${i} ID${servo.id} (${servo.joint}): raw ${rawVal} outside [0, 1000]`);
         }
@@ -134,7 +146,12 @@ async function main() {
         }
         const prevPose = i === 0 ? STAND_POSE : frames[i - 1].pose;
         const delta = Math.abs(rawVal - prevPose[servo.channel]);
+        frameL1 += delta;
         const rateLimit = servo.group.includes('arm') ? 1.74 : 1.24; // counts/ms rated no-load
+        if (f.duration > 0) {
+          const ratio = (delta / f.duration) / rateLimit;
+          if (ratio > maxRateRatio) maxRateRatio = ratio;
+        }
         if (f.duration > 0 && delta / f.duration > rateLimit) {
           warnings.push(
             `f${i} ID${servo.id} (${servo.joint}): Δ${delta} in ${f.duration}ms ` +
@@ -142,6 +159,7 @@ async function main() {
           );
         }
       }
+      if (frameL1 > maxFrameL1) maxFrameL1 = frameL1;
     }
 
     // Hardware bracket envelope check (learned from 86 official actions / 2960 frames)
@@ -195,6 +213,7 @@ async function main() {
         let minMarginMm = Infinity;
         let maxComYCm = 0;
         let maxSpeedCmS = 0;
+        let peakComAccelG = 0;
         let airborneSeconds = 0;
         let singleFootSeconds = 0;
         let leftFootOnlySeconds = 0;
@@ -209,6 +228,13 @@ async function main() {
         let selfCollisionSteps = 0;
         let worstSelfCollision = null;
         const selfCollisionPairs = new Map();
+        let minHeadCrownCm = Infinity;
+        let headGroundContactSec = 0;
+        let headInvertedLoadSec = 0;
+        let peakHeadImpactMps = 0;
+        let peakHeadDownwardMps = 0;
+        let headHazardLevel = 'safe';
+        let worstHeadHazard = null;
         let maxJointError = { servoId: 1, joint: 'r_ankle_roll', errorDeg: 0, time: 0 };
 
         for (let step = 0; step < totalSteps; step++) {
@@ -226,6 +252,10 @@ async function main() {
           minMarginMm = Math.min(minMarginMm, tel.stability.stabilityMarginMeters * 1000);
           maxComYCm = Math.max(maxComYCm, tel.stability.com[1] * 100);
           maxSpeedCmS = Math.max(maxSpeedCmS, Math.hypot(...tel.comVelocity) * 100);
+          if (tel.comAcceleration) {
+            const accelG = Math.hypot(...tel.comAcceleration) / 9.81;
+            if (accelG > peakComAccelG) peakComAccelG = accelG;
+          }
           if (tel.feetGrounded.length === 0) airborneSeconds += FIXED_DT;
           else if (tel.feetGrounded.length === 1) {
             singleFootSeconds += FIXED_DT;
@@ -280,6 +310,35 @@ async function main() {
             }
             if (stepSevere) selfCollisionSteps++;
           }
+          if (tel.headHazard) {
+            const hh = tel.headHazard;
+            const crownCm = hh.crownHeightMeters * 100;
+            if (crownCm < minHeadCrownCm) minHeadCrownCm = crownCm;
+            if (hh.groundContact) headGroundContactSec += FIXED_DT;
+            if (hh.inverted && hh.crownHeightMeters <= 0.045) headInvertedLoadSec += FIXED_DT;
+            if (hh.impactSpeedMps > peakHeadImpactMps) peakHeadImpactMps = hh.impactSpeedMps;
+            if (hh.downwardSpeedMps > peakHeadDownwardMps) peakHeadDownwardMps = hh.downwardSpeedMps;
+            const rank = (lvl) => (lvl === 'critical' ? 2 : lvl === 'warning' ? 1 : 0);
+            if (rank(hh.riskLevel) > rank(headHazardLevel)) {
+              headHazardLevel = hh.riskLevel;
+            }
+            if (
+              hh.riskLevel !== 'safe' &&
+              (!worstHeadHazard ||
+                rank(hh.riskLevel) > rank(worstHeadHazard.riskLevel) ||
+                crownCm < worstHeadHazard.crownCm)
+            ) {
+              worstHeadHazard = {
+                riskLevel: hh.riskLevel,
+                frame: timeline.currentFrameIndex,
+                time: Number(t.toFixed(2)),
+                crownCm: Number(crownCm.toFixed(1)),
+                tiltDeg: Number(tel.torsoTiltDeg.toFixed(1)),
+                impactMps: Number(hh.impactSpeedMps.toFixed(2)),
+                inverted: hh.inverted,
+              };
+            }
+          }
 
           if (recordTrace && nextFrameIdx < frameEnds.length && t >= frameEnds[nextFrameIdx] - 1e-6) {
             const i = nextFrameIdx++;
@@ -303,9 +362,28 @@ async function main() {
           (b) => b.position.every(Number.isFinite) && b.quaternion.every(Number.isFinite),
         );
         const selfCollisionOk = maxSelfCollisionMm <= opts.maxClipMm;
+        const headHazardOk = opts.allowHeadImpact || headHazardLevel !== 'critical';
+        const peakJointErrAbs = Math.abs(maxJointError.errorDeg);
+        const gentleReasons = [];
+        if (peakJointErrAbs > 12.0) gentleReasons.push(`jointStrain ${peakJointErrAbs.toFixed(1)}° > 12°`);
+        if (maxRateRatio > 0.65) gentleReasons.push(`rateRatio ${(maxRateRatio * 100).toFixed(0)}% > 65%`);
+        if (endstopHits > 0) gentleReasons.push(`endstopHits=${endstopHits}`);
+        if (peakComAccelG > 0.85) gentleReasons.push(`shock ${peakComAccelG.toFixed(2)}g > 0.85g`);
+        if (maxSelfCollisionMm > 0.5) gentleReasons.push(`clip ${maxSelfCollisionMm.toFixed(1)}mm > 0.5mm`);
+        if (headHazardLevel !== 'safe') gentleReasons.push(`headHazard=${headHazardLevel}`);
+        if (!isFloor && minMarginMm < 12.0) gentleReasons.push(`minMargin ${minMarginMm.toFixed(1)}mm < 12mm`);
+        const gentleOk = gentleReasons.length === 0;
+        const effortGrade = gentleOk
+          ? 'GENTLE'
+          : (peakJointErrAbs <= 16.0 && headHazardLevel !== 'critical' && peakComAccelG <= 1.5)
+            ? 'MODERATE'
+            : 'HEAVY';
+
         const passed = finite
           && staticErrors.length === 0
           && selfCollisionOk
+          && headHazardOk
+          && (!opts.gentle || gentleOk)
           && !end.fallen
           && end.feetGrounded.length === 2
           && end.torsoTiltDeg < 10
@@ -333,6 +411,13 @@ async function main() {
             minMarginMm: Number(minMarginMm.toFixed(1)),
             maxComYCm: Number(maxComYCm.toFixed(1)),
             maxComSpeedCmS: Number(maxSpeedCmS.toFixed(1)),
+            peakComAccelG: Number(peakComAccelG.toFixed(2)),
+            maxRateRatio: Number(maxRateRatio.toFixed(2)),
+            maxFrameL1,
+            endstopHits,
+            effortGrade,
+            gentleOk,
+            gentleReasons,
             airborneSeconds: Number(airborneSeconds.toFixed(2)),
             singleFootSeconds: Number(singleFootSeconds.toFixed(2)),
             leftFootOnlySeconds: Number(leftFootOnlySeconds.toFixed(2)),
@@ -348,6 +433,14 @@ async function main() {
               .slice(0, 6)
               .map(([pair, mm]) => `${pair}(${mm.toFixed(1)}mm)`),
             hardwareEnvelopeOk: hwCheck.ok,
+            headHazardLevel,
+            headHazardOk,
+            minHeadCrownCm: Number((Number.isFinite(minHeadCrownCm) ? minHeadCrownCm : 0).toFixed(1)),
+            headGroundContactSec: Number(headGroundContactSec.toFixed(2)),
+            headInvertedLoadSec: Number(headInvertedLoadSec.toFixed(2)),
+            peakHeadImpactMps: Number(peakHeadImpactMps.toFixed(2)),
+            peakHeadDownwardMps: Number(peakHeadDownwardMps.toFixed(2)),
+            worstHeadHazard,
             maxJointError,
           },
         };
@@ -425,6 +518,27 @@ async function main() {
       console.log(`  selfCollision=${m.maxSelfCollisionMm}mm (ok=${m.selfCollisionOk}${m.worstSelfCollision ? `, worst=${m.worstSelfCollision.pair}@f${m.worstSelfCollision.frame}(${m.worstSelfCollision.time}s)` : ''}) maxJointError=ID${m.maxJointError.servoId}(${m.maxJointError.joint}) ${m.maxJointError.errorDeg}° @${m.maxJointError.time}s`);
       if (m.selfCollisionSummary && m.selfCollisionSummary.length > 0) {
         console.log(`  CLIPPING PAIRS (>${opts.maxClipMm}mm): ${m.selfCollisionSummary.join(', ')}`);
+      }
+      console.log(
+        `  headHazard=${m.headHazardLevel} (ok=${m.headHazardOk}, minCrown=${m.minHeadCrownCm}cm, ` +
+        `contact=${m.headGroundContactSec}s, invertedLoad=${m.headInvertedLoadSec}s, peakImpact=${m.peakHeadImpactMps}m/s` +
+        `${m.worstHeadHazard ? `, worst=@f${m.worstHeadHazard.frame}(${m.worstHeadHazard.time}s,tilt=${m.worstHeadHazard.tiltDeg}°)` : ''})`
+      );
+      console.log(
+        `  effortAudit=${m.effortGrade} (gentleOk=${m.gentleOk}, rate=${Math.round(m.maxRateRatio * 100)}%, ` +
+        `shock=${m.peakComAccelG}g, maxL1=${m.maxFrameL1}, endstopHits=${m.endstopHits}` +
+        `${m.gentleReasons.length ? `, notes=${m.gentleReasons.join('; ')}` : ''})`
+      );
+      if (m.headHazardLevel === 'critical') {
+        console.log(
+          '  HEAD/NECK IMPACT HAZARD: Torso inverted / head-crown ground impact detected! ' +
+          'Real-hardware tests confirmed somersault/inverted head load damages Tonybot head/neck rotation motor. ' +
+          'Do NOT run on real hardware with head installed (use --allow-head-impact only for head-removed mat trials).'
+        );
+      } else if (m.headHazardLevel === 'warning') {
+        console.log(
+          '  HEAD/NECK CLEARANCE WARNING: Low head-crown clearance during ground phase — use soft protective mat on real hardware.'
+        );
       }
       if (m.everFallen) {
         const d = m.firstFallDetail;

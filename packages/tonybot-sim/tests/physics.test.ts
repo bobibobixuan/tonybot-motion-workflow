@@ -636,4 +636,35 @@ describe('official actions — real physics regression', () => {
       expect(torso.position[1]).toBeLessThan(0.25);
     });
   });
+
+  it('headHazard telemetry stays safe upright and flags critical on inverted head impact', async () => {
+    const engine = await TonybotPhysicsEngine.create({
+      fallDetection: { maxTiltDeg: 48, minTorsoHeightMeters: 0.14, cutMotorsOnFall: false },
+    });
+    try {
+      engine.setTargetPose(STAND_POSE);
+      simulate(engine, 0.5);
+      const upright = engine.getTelemetry().headHazard;
+      expect(upright.riskLevel).toBe('safe');
+      expect(upright.inverted).toBe(false);
+      expect(upright.groundContact).toBe(false);
+      expect(upright.crownHeightMeters).toBeGreaterThan(0.32);
+
+      // Simulate an aggressive forward tumble that drives the head crown into the floor.
+      engine.applyTorsoImpulse([0, 0.8, 2.2]);
+      let sawCriticalOrContact = false;
+      let minCrown = Infinity;
+      for (let i = 0; i < 480; i++) {
+        const tel = engine.step(FIXED_DT);
+        minCrown = Math.min(minCrown, tel.headHazard.crownHeightMeters);
+        if (tel.headHazard.riskLevel === 'critical' || tel.headHazard.groundContact) {
+          sawCriticalOrContact = true;
+        }
+      }
+      expect(minCrown).toBeLessThan(0.05);
+      expect(sawCriticalOrContact).toBe(true);
+    } finally {
+      engine.dispose();
+    }
+  });
 });

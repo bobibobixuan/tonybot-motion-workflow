@@ -28,6 +28,7 @@ fn main() {
             app.manage(AppState {
                 paths,
                 cue_abort: Arc::new(AtomicBool::new(false)),
+                fleet_cue: Arc::new(Mutex::new(None)),
                 lock: Mutex::new(()),
             });
             Ok(())
@@ -71,6 +72,7 @@ fn main() {
             commands::fleet_tcp_ping,
             commands::fleet_tcp_status,
             commands::fleet_tcp_discover,
+            commands::fleet_smart_scan,
             commands::fleet_tcp_send_pose,
             commands::fleet_tcp_emergency_stop,
             commands::fleet_tcp_run_action,

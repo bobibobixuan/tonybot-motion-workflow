@@ -449,6 +449,155 @@ export function appendHold(frames, duration = 600) {
   return frames;
 }
 
+/**
+ * Soft mechanical end-stop margin (raw counts away from 0 and 1000).
+ * Staying inside [25, 975] prevents slamming LX-824HV servos against physical
+ * gear stops under load.
+ */
+export const GENTLE_SOFT_MARGIN = 25;
+
+/**
+ * Clamp a pose to both HARDWARE_ENVELOPE and soft end-stop margins [margin, 1000-margin]
+ * so servos never bang into physical 0 / 1000 end-stops.
+ */
+export function clampPoseGentle(pose, { margin = GENTLE_SOFT_MARGIN } = {}) {
+  return pose.map((v, ch) => {
+    const lo = Math.max(HARDWARE_ENVELOPE.min[ch], margin);
+    const hi = Math.min(HARDWARE_ENVELOPE.max[ch], 1000 - margin);
+    return Math.max(lo, Math.min(hi, Math.round(v)));
+  });
+}
+
+/**
+ * Append a smooth cosine S-curve eased transition (`0.5 - 0.5 * cos(π * t)`)
+ * from the last frame to `targetPose`.
+ *
+ * Compared to a single linear frame, splitting medium/large moves into 2–3
+ * cosine-eased micro-segments eliminates start/stop acceleration jerks, keeps
+ * real servos quiet and cool, and looks visibly more organic/human-like.
+ */
+export function appendEasedTransition(frames, targetPose, {
+  duration,
+  steps,
+  safetyFactor = 2.4,
+  minStepMs = 140,
+  maxMs = 1800,
+  softMargin = GENTLE_SOFT_MARGIN,
+  clampHardware = true,
+} = {}) {
+  const to = clampHardware
+    ? clampPoseGentle(targetPose, { margin: softMargin })
+    : targetPose.map((v) => Math.round(v));
+  const from = frames.length ? frames[frames.length - 1].pose : standPose();
+
+  let maxDelta = 0;
+  let l1 = 0;
+  for (let ch = 0; ch < 16; ch++) {
+    const d = Math.abs(to[ch] - from[ch]);
+    if (d > maxDelta) maxDelta = d;
+    l1 += d;
+  }
+  if (maxDelta === 0) return frames;
+
+  const autoSteps = steps ?? (maxDelta >= 180 || l1 >= 800 ? 3 : maxDelta >= 85 ? 2 : 1);
+  let splits = Math.max(1, autoSteps);
+  for (let ch = 0; ch < 16; ch++) {
+    const d = Math.abs(to[ch] - from[ch]);
+    const cap = HARDWARE_ENVELOPE.maxDelta[ch] * 0.7;
+    if (d > cap) splits = Math.max(splits, Math.ceil(d / cap));
+  }
+
+  const totalDur = duration !== undefined
+    ? Math.max(minStepMs * splits, Math.round(duration))
+    : Math.max(
+        minStepMs * splits,
+        autoDuration(from, to, { safetyFactor, minMs: minStepMs * splits, maxMs }),
+      );
+
+  const weights = [];
+  let prevK = 0;
+  for (let s = 1; s <= splits; s++) {
+    const t = s / splits;
+    const k = 0.5 - 0.5 * Math.cos(Math.PI * t);
+    weights.push({ k, frac: Math.max(0.18, k - prevK) });
+    prevK = k;
+  }
+  const weightSum = weights.reduce((acc, w) => acc + w.frac, 0);
+
+  let prevPose = from;
+  for (let i = 0; i < splits; i++) {
+    const pose = i === splits - 1 ? to : blendPose(from, to, weights[i].k);
+    const rawStepMs = Math.round((totalDur * weights[i].frac) / weightSum / 20) * 20;
+    const minRateDur = autoDuration(prevPose, pose, {
+      safetyFactor: Math.max(1.7, safetyFactor * 0.75),
+      minMs: minStepMs,
+      maxMs,
+    });
+    frames.push({ duration: Math.max(minStepMs, rawStepMs, minRateDur), pose });
+    prevPose = pose;
+  }
+  return frames;
+}
+
+/**
+ * Static "gentle & clever" motion audit before simulation.
+ * Verifies low servo speed (<= 65% rated), soft end-stop margin, low L1 shock,
+ * and zero inverted head/neck somersault launch signatures.
+ */
+export function auditGentleMotion(frames, {
+  maxRateRatio = 0.65,
+  maxFrameL1 = 1650,
+  endstopMargin = 20,
+} = {}) {
+  const issues = [];
+  let peakRateRatio = 0;
+  let peakL1 = 0;
+  const endstopHits = [];
+  const base = standPose();
+
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i];
+    const p = f.pose;
+    const prev = i === 0 ? base : frames[i - 1].pose;
+    let l1 = 0;
+    for (let ch = 0; ch < 16; ch++) {
+      const v = p[ch];
+      if (v <= endstopMargin || v >= 1000 - endstopMargin) {
+        endstopHits.push({ frame: i, id: ch + 1, joint: SERVOS[ch].joint, value: v });
+      }
+      const d = Math.abs(v - prev[ch]);
+      l1 += d;
+      const rateLimit = SERVOS[ch].group.includes('arm') ? 1.74 : 1.24;
+      const ratio = f.duration > 0 ? (d / f.duration) / rateLimit : 99;
+      if (ratio > peakRateRatio) peakRateRatio = ratio;
+      if (ratio > maxRateRatio) {
+        issues.push(
+          `f${i} ID${ch + 1}(${SERVOS[ch].joint}): speed ratio ${(ratio * 100).toFixed(0)}% > ${(maxRateRatio * 100).toFixed(0)}% gentle budget`,
+        );
+      }
+    }
+    if (l1 > peakL1) peakL1 = l1;
+    if (l1 > maxFrameL1) {
+      issues.push(`f${i}: frame L1 delta ${l1} > gentle budget ${maxFrameL1}`);
+    }
+    if (p[7] <= 80 && p[15] >= 920 && p[3] >= 780 && p[11] <= 220) {
+      issues.push(`f${i}: HEAD_NECK_INVERSION_HAZARD (overhead push + forward pike)`);
+    }
+  }
+  if (endstopHits.length > 0) {
+    issues.push(
+      `end-stop hits (${endstopHits.length}): ${endstopHits.slice(0, 4).map((e) => `f${e.frame}:ID${e.id}=${e.value}`).join(', ')}`,
+    );
+  }
+  return {
+    ok: issues.length === 0,
+    peakRateRatio: Number(peakRateRatio.toFixed(2)),
+    peakL1,
+    endstopHits,
+    issues,
+  };
+}
+
 /** Write an action JSON spec ready for sim-action.mjs. */
 export function writeActionJson(outPath, { name, mode = 'upright', frames }) {
   const resolved = path.resolve(outPath);

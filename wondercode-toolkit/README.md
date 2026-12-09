@@ -35,7 +35,7 @@
 
 如果你现在的目标是“继续用已验证的反编译/编舞工具链生成新动作组，再用官方风格主程序调用它们”，建议顺序如下：
 
-1. 先看 [wondercode-toolkit/文档/03-融合工作流.md](C:/mycode/bot/wondercode-toolkit/文档/03-融合工作流.md)。
+1. 先看 [文档/03-融合工作流.md](./文档/03-融合工作流.md)。
 2. 在 `python-toolkit/` 里生成并审计新的 `.rob`。
 3. 对照 [examples/tonybot_custom_action_bridge.py](examples/tonybot_custom_action_bridge.py) 在设备端调用对应编号。
 

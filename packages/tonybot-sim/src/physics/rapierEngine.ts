@@ -17,6 +17,8 @@ import {
 } from '../config.ts';
 import type {
   BodyTransform,
+  HeadHazardLevel,
+  HeadHazardTelemetry,
   JointDefinition,
   JointName,
   JointTelemetry,
@@ -43,6 +45,17 @@ const SERVO_ARMATURE_INERTIA = 1e-4;
 /** LX-824HV rated no-load angular speed (~0.2 s / 60 deg ≈ 5.2 rad/s). */
 const LEG_SERVO_SPEED_RAD_S = 5.2;
 const ARM_SERVO_SPEED_RAD_S = 7.3;
+/**
+ * Fragile 2-DOF head/neck crown sensor points in torso-local meters
+ * (matching `torso` meshLocalAabbMax y = 0.380 m in data/physics.json).
+ */
+const HEAD_CROWN_SENSOR_POINTS: readonly Vec3[] = [
+  [0, 0.38, 0],
+  [-0.036, 0.372, -0.034],
+  [0.036, 0.372, -0.034],
+  [-0.036, 0.372, 0.034],
+  [0.036, 0.372, 0.034],
+];
 const GROUND_MEMBERSHIP = 0x0001;
 const TORSO_MEMBERSHIP  = 0x0002;
 const MOUNT_MEMBERSHIP  = 0x0004;
@@ -669,6 +682,48 @@ export class TonybotPhysicsEngine {
       }
     }
 
+    // Head/neck structural impact monitor (2-DOF pan/tilt neck bracket on top of torso)
+    let minCrownY = Infinity;
+    let lowestOffset: Vec3 = [0, 0.38, 0];
+    for (const localPt of HEAD_CROWN_SENSOR_POINTS) {
+      const worldOff = quat.rotate(torso.quaternion, localPt);
+      const wy = torso.position[1] + worldOff[1];
+      if (wy < minCrownY) {
+        minCrownY = wy;
+        lowestOffset = worldOff;
+      }
+    }
+    let downwardSpeedMps = 0;
+    let impactSpeedMps = 0;
+    if (torsoRecord) {
+      const lv = torsoRecord.body.linvel();
+      const av = torsoRecord.body.angvel();
+      const vx = lv.x + (av.y * lowestOffset[2] - av.z * lowestOffset[1]);
+      const vy = lv.y + (av.z * lowestOffset[0] - av.x * lowestOffset[2]);
+      const vz = lv.z + (av.x * lowestOffset[1] - av.y * lowestOffset[0]);
+      downwardSpeedMps = Math.max(0, -vy);
+      impactSpeedMps = minCrownY <= 0.045 ? Math.hypot(vx, vy, vz) : 0;
+    }
+    const headInverted = tiltDeg >= 135;
+    const headGroundContact = minCrownY <= 0.025 && tiltDeg >= 105;
+    let headRiskLevel: HeadHazardLevel = 'safe';
+    if (
+      (headInverted && minCrownY <= 0.045) ||
+      (headGroundContact && downwardSpeedMps >= 0.85)
+    ) {
+      headRiskLevel = 'critical';
+    } else if (headGroundContact || (minCrownY <= 0.045 && tiltDeg >= 90)) {
+      headRiskLevel = 'warning';
+    }
+    const headHazard: HeadHazardTelemetry = {
+      crownHeightMeters: Math.max(0, minCrownY),
+      downwardSpeedMps,
+      impactSpeedMps,
+      inverted: headInverted,
+      groundContact: headGroundContact,
+      riskLevel: headRiskLevel,
+    };
+
     this.telemetry = {
       timeSeconds: this.timeSeconds,
       substeps: this.substeps,
@@ -687,6 +742,7 @@ export class TonybotPhysicsEngine {
       maxJointError,
       selfCollisions,
       maxSelfPenetrationMeters,
+      headHazard,
     };
   }
 }

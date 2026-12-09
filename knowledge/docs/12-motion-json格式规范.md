@@ -76,30 +76,42 @@
 
 `pose[0]` 到 `pose[15]` 严格对应 Tonybot 舵机 `ID1` 到 `ID16`，**顺序不能改变**。权威映射见 `data/servo-map.json` 和 `knowledge/docs/14-servo-layout.md`。
 
-| pose 索引 | 舵机 ID | joint | axis_type | 中位值 |
-|-----------|---------|-------|-----------|--------|
-| pose[0] | ID1 | `r_hip_yaw` | `yaw_vertical` | 500 |
-| pose[1] | ID2 | `r_ankle` | `pitch_lateral` | 387 |
-| pose[2] | ID3 | `r_knee` | `pitch_lateral` | 500 |
-| pose[3] | ID4 | `r_hip_pitch` | `pitch_lateral` | 593 |
-| pose[4] | ID5 | `r_hip_roll` | `roll_longitudinal` | 500 |
-| pose[5] | ID6 | `r_elbow` | `pitch_lateral` | 575 |
-| pose[6] | ID7 | `r_shoulder_roll` | `roll_longitudinal` | 800 |
-| pose[7] | ID8 | `r_shoulder_pitch` | `pitch_lateral` | 724 |
-| pose[8] | ID9 | `l_hip_yaw` | `yaw_vertical` | 500 |
-| pose[9] | ID10 | `l_ankle` | `pitch_lateral` | 612 |
-| pose[10] | ID11 | `l_knee` | `pitch_lateral` | 500 |
-| pose[11] | ID12 | `l_hip_pitch` | `pitch_lateral` | 406 |
-| pose[12] | ID13 | `l_hip_roll` | `roll_longitudinal` | 500 |
-| pose[13] | ID14 | `l_elbow` | `pitch_lateral` | 425 |
-| pose[14] | ID15 | `l_shoulder_roll` | `roll_longitudinal` | 200 |
-| pose[15] | ID16 | `l_shoulder_pitch` | `pitch_lateral` | 275 |
+| pose 索引 | 舵机 ID | joint（兼容键名） | 实机物理关节 | 实机轴型 | 中位值 |
+|-----------|---------|-------------------|--------------|----------|--------|
+| pose[0] | ID1 | `r_hip_yaw` | `r_ankle_roll`（右踝侧摆轴） | `roll_longitudinal` / Z 轴 | 500 |
+| pose[1] | ID2 | `r_ankle` | `r_ankle`（右踝俯仰轴） | `pitch_lateral` / X 轴 | 387 |
+| pose[2] | ID3 | `r_knee` | `r_knee` | `pitch_lateral` / X 轴 | 500 |
+| pose[3] | ID4 | `r_hip_pitch` | `r_hip_pitch` | `pitch_lateral` / X 轴 | 593 |
+| pose[4] | ID5 | `r_hip_roll` | `r_hip_roll` | `roll_longitudinal` / Z 轴 | 500 |
+| pose[5] | ID6 | `l_elbow` | `l_elbow`（左肘轴） | `pitch_lateral` / Z 轴 | 575 |
+| pose[6] | ID7 | `l_shoulder_roll` | `l_shoulder_roll` | `roll_longitudinal` / Z 轴 | 800 |
+| pose[7] | ID8 | `l_shoulder_pitch` | `l_shoulder_pitch` | `pitch_lateral` / X 轴 | 724 |
+| pose[8] | ID9 | `l_hip_yaw` | `l_ankle_roll`（左踝侧摆轴） | `roll_longitudinal` / Z 轴 | 500 |
+| pose[9] | ID10 | `l_ankle` | `l_ankle`（左踝俯仰轴） | `pitch_lateral` / X 轴 | 612 |
+| pose[10] | ID11 | `l_knee` | `l_knee` | `pitch_lateral` / X 轴 | 500 |
+| pose[11] | ID12 | `l_hip_pitch` | `l_hip_pitch` | `pitch_lateral` / X 轴 | 406 |
+| pose[12] | ID13 | `l_hip_roll` | `l_hip_roll` | `roll_longitudinal` / Z 轴 | 500 |
+| pose[13] | ID14 | `r_elbow` | `r_elbow`（右肘轴） | `pitch_lateral` / Z 轴 | 425 |
+| pose[14] | ID15 | `r_shoulder_roll` | `r_shoulder_roll` | `roll_longitudinal` / Z 轴 | 200 |
+| pose[15] | ID16 | `r_shoulder_pitch` | `r_shoulder_pitch` | `pitch_lateral` / X 轴 | 275 |
+
+> **ID1 / ID9 物理拓扑（2026-12 实机标定）**：`ID1` / `ID9` 是位于踝俯仰轴与脚掌之间的**踝侧摆轴（Z 轴）**，实机关节名 `r_ankle_roll` / `l_ankle_roll`，对应 `roll_longitudinal`。跨 200 个官方动作统计，`ID1/ID5` 与 `ID9/ID13` 分别在 94.2%（2577/2736）和 97.3%（2385/2452）的帧中同向联动，构成平行四边形侧移。
+
+### 兼容约定
+
+1. `data/servo-map.json` 的 `joint` 字段与旧版 motion.json、`simulator/`、`python-toolkit/` 仍沿用 `r_hip_yaw` / `l_hip_yaw` 键名，**不得修改**，否则破坏 `simulator/` 与 Rust 端兼容。
+2. 实机物理名通过 `hardware_joint` / `hardware_axis_type` 追加字段表达；现役物理工作台 `packages/tonybot-sim/src/config.ts` 直接使用 `r_ankle_roll` / `l_ankle_roll`。
+3. `ID14`（右肘）在物理仿真中的方向符号为 `sim_direction_sign = -1`，与 `config.ts` 的 `direction: -1` 一致；旧 `direction_sign: 1` 仅用于兼容旧页面。
+
+### 舵机刻度
+
+`pose` 数组元素是原始计数 `0–1000`，真实物理行程为 **`0°–240°`**，即 `0.24°/unit`，中位 `500` 对应语义角 0°。该刻度适用于 LX-824HV / LX-16A 总线舵机，已固化到 `packages/tonybot-sim/src/config.ts` 的 `SERVO_RANGE_DEG = 240`。
 
 ## 约束规则
 
 | 约束 | 值 | 说明 |
 |------|-----|------|
-| 舵机值范围 | 0–1000 | 超出会触发安全审计 violations |
+| 舵机值范围 | 0–1000（计数）= 0°–240° | 超出会触发安全审计 violations；`0.24°/unit` |
 | 单帧时长 | 40–1800 ms | 设备端硬件限制 |
 | 单文件帧数 | 1–510 | 设备加载帧数上限 |
 | 帧 ID 递增 | id = 前帧 id + 1 | 必须连续递增 |

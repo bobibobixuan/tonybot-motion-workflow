@@ -75,6 +75,79 @@ FORBIDDEN_OPPOSITE_TRANSITIONS = {
     ("punch_right", "punch_left"),
 }
 
+# Structural / head-neck impact protection keywords (confirmed by real-hardware
+# damage to Tonybot's head/neck rotation motor during `原创-前滚翻.rob`).
+INVERTED_ROLL_KEYWORDS = (
+    "前滚翻",
+    "后滚翻",
+    "空翻",
+    "somersault",
+    "frontflip",
+    "backflip",
+)
+
+
+def audit_structural_impact(frames, label):
+    """Layer-3 structural & head/neck impact audit.
+
+    Real-hardware verification of `原创-前滚翻.rob` confirmed that Tonybot can
+    physically complete an inverted forward roll, but doing so slams the
+    fragile 2-DOF head/neck rotation servo assembly into the floor under full
+    1.5 kg chassis weight and has already damaged the neck rotation motor.
+    """
+    violations = []
+    warnings = []
+    poses = [pose_from_frame(frame) for frame in frames]
+    somersault_frames = []
+    fwd_pike_indices = []
+    back_bridge_indices = []
+
+    for idx, p in enumerate(poses):
+        # ch7=ID8 (l_shoulder_pitch), ch15=ID16 (r_shoulder_pitch)
+        # ch3=ID4 (r_hip_pitch),      ch11=ID12 (l_hip_pitch)
+        # ch1=ID2 (r_ankle_pitch),    ch9=ID10  (l_ankle_pitch)
+        overhead_push = p[7] <= 80 and p[15] >= 920
+        fwd_pike = p[3] >= 780 and p[11] <= 220
+        ext_ankle = p[1] <= 150 and p[9] >= 850
+        back_bridge = p[3] <= 220 and p[11] >= 780
+
+        if fwd_pike:
+            fwd_pike_indices.append(idx)
+        if back_bridge:
+            back_bridge_indices.append(idx)
+        if overhead_push and fwd_pike:
+            somersault_frames.append((idx, ext_ankle))
+
+    for idx, has_ext_ankle in somersault_frames:
+        extra = " + 极限前倾踝压" if has_ext_ankle else ""
+        violations.append(
+            "{} frame {} HEAD_NECK_INVERSION_HAZARD: bilateral overhead push + deep forward pike{} "
+            "(实机已验证滚翻会以整机冲击压损头部/颈部转动马达，禁止带头或无厚软垫直上真机)".format(
+                label, idx, extra
+            )
+        )
+
+    lower_label = str(label).lower()
+    if not somersault_frames and any(kw in lower_label for kw in INVERTED_ROLL_KEYWORDS):
+        violations.append(
+            "{} HEAD_NECK_INVERSION_HAZARD: action name indicates inverted roll/somersault "
+            "(实机验证此类动作对机体与头颈转动马达伤害极大，需拆头并配合厚软垫隔离测试)".format(label)
+        )
+
+    has_ground_recovery_flip = any(
+        abs(a - b) <= 5 for a in fwd_pike_indices for b in back_bridge_indices
+    )
+    if has_ground_recovery_flip and not somersault_frames:
+        warnings.append(
+            "{} GROUND_RECOVERY_CHASSIS_IMPACT: supine/back-bridge ground transition detected "
+            "(请铺设软垫并留意头部/颈部舵机与背壳触地冲击)".format(label)
+        )
+
+    return {
+        "violations": violations,
+        "warnings": warnings,
+    }
+
 
 @dataclass
 class SafetyEnvelope:
@@ -382,8 +455,11 @@ def audit_frame_sequence(frames, envelope, label):
                 )
         previous_pose = current_pose
     violations.extend(audit_semantic_sequence(classified, envelope, label))
+    structural = audit_structural_impact(frames, label)
+    violations.extend(structural["violations"])
     return {
         "violations": violations,
+        "warnings": structural["warnings"],
         "max_l1": max_l1,
         "semantic_frames": classified,
     }
@@ -459,6 +535,10 @@ def main():
     envelope, result = audit_plain_file(args.target, actions_dir=args.actions_dir, ignore_paths=[args.target])
     print_envelope(envelope)
     print("target_max_l1={}".format(result["max_l1"]))
+    if result.get("warnings"):
+        print("warnings={}".format(len(result["warnings"])))
+        for item in result["warnings"]:
+            print(item)
     if result["violations"]:
         print("violations={}".format(len(result["violations"])))
         for item in result["violations"]:

@@ -1,5 +1,12 @@
 # Tonybot 3D 动作预览器（Motion Viewer）
 
+> **历史归档说明**：本单文件预览器已被取代，**仅保留作历史参考**，不再继续开发。
+>
+> - **`packages/tonybot-sim/`**：240 Hz Rapier3D 物理工作台（当前推荐的物理仿真入口）。
+> - **`simulator/`**：旧版纯 FK 预览器（v0.7.14 历史参考）。
+>
+> 新动作研发请直接使用上述目录。
+
 本目录包含 Tonybot Motion Studio 的 **预览层** — Tonybot 3D 动作预览器（Motion Viewer），
 一个基于 Three.js 的纯 FK 骨骼姿态预览工具。
 
@@ -45,5 +52,5 @@ https://unpkg.com/three@0.160.0/examples/jsm/controls/OrbitControls.js
 
 ## 架构文档
 
-- Motion Studio 架构规划：`python-toolkit/文档/11-Motion-Studio架构规划.md`
-- 预览器详细规范：`python-toolkit/文档/13-3D动作预览器规范.md`
+- Motion Studio 架构规划：`../../knowledge/docs/11-Motion-Studio架构规划.md`
+- 预览器详细规范：`../../knowledge/docs/13-3D动作预览器规范.md`

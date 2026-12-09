@@ -1,106 +1,398 @@
-@import "@xyflow/react/dist/style.css";
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* Spatial iOS / macOS Glass Design System — aligned with @avorenq/tonybot-sim */
 :root {
+  --bg: #0c0e13;
+  --bg-elevated: #14171f;
+  --glass: rgba(26, 27, 33, 0.72);
+  --glass-strong: rgba(22, 24, 30, 0.88);
+  --card: rgba(44, 44, 52, 0.56);
+  --card-hover: rgba(58, 58, 68, 0.66);
+  --fill: rgba(120, 120, 134, 0.22);
+  --fill-hover: rgba(120, 120, 134, 0.34);
+  --input-bg: rgba(16, 18, 24, 0.68);
+  --thumb-bg: rgba(110, 110, 122, 0.85);
+  --specular: rgba(255, 255, 255, 0.13);
+  --line: rgba(255, 255, 255, 0.09);
+  --text: #f5f5f7;
+  --muted: #9a9aa6;
+  --tertiary: #6e6e7a;
+  --accent: #0a84ff;
+  --accent-soft: rgba(10, 132, 255, 0.18);
+  --accent-2: #30d158;
+  --accent-2-soft: rgba(48, 209, 88, 0.18);
+  --warn: #ff9f0a;
+  --warn-soft: rgba(255, 159, 10, 0.18);
+  --danger: #ff453a;
+  --danger-soft: rgba(255, 69, 58, 0.18);
+  --purple: #bf5af2;
+  --purple-soft: rgba(191, 90, 242, 0.18);
+  --shadow: 0 12px 36px rgba(0, 0, 0, 0.45), 0 1px 0 inset rgba(255, 255, 255, 0.08);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
   color-scheme: dark;
 }
 
-body {
-  font-family: "Noto Sans SC", "Inter", system-ui, -apple-system, sans-serif;
-  background-color: #020617;
-  color: #f1f5f9;
+:root[data-theme="light"] {
+  --bg: #e7ecf3;
+  --bg-elevated: #f3f6fa;
+  --glass: rgba(255, 255, 255, 0.78);
+  --glass-strong: rgba(255, 255, 255, 0.92);
+  --card: rgba(255, 255, 255, 0.82);
+  --card-hover: rgba(255, 255, 255, 0.96);
+  --fill: rgba(118, 118, 128, 0.13);
+  --fill-hover: rgba(118, 118, 128, 0.22);
+  --input-bg: rgba(118, 118, 128, 0.1);
+  --thumb-bg: #ffffff;
+  --specular: rgba(255, 255, 255, 0.9);
+  --line: rgba(60, 60, 67, 0.12);
+  --text: #1c1c1e;
+  --muted: #636366;
+  --tertiary: #8e8e93;
+  --accent: #007aff;
+  --accent-soft: rgba(0, 122, 255, 0.13);
+  --accent-2: #34c759;
+  --accent-2-soft: rgba(52, 199, 89, 0.14);
+  --warn: #ff9500;
+  --warn-soft: rgba(255, 149, 0, 0.14);
+  --danger: #ff3b30;
+  --danger-soft: rgba(255, 59, 48, 0.14);
+  --purple: #af52de;
+  --purple-soft: rgba(175, 82, 222, 0.14);
+  --shadow: 0 10px 30px rgba(15, 23, 42, 0.11), 0 1px 0 inset rgba(255, 255, 255, 0.75);
+  --shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.08);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
   overflow: hidden;
 }
 
-/* Cyber Engineering Grid Background */
-.bg-cyber-grid {
-  background-size: 32px 32px;
-  background-image: 
-    linear-gradient(to right, rgba(56, 189, 248, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(56, 189, 248, 0.04) 1px, transparent 1px);
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  background-color: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
 }
 
-.bg-radial-vignette {
-  background: radial-gradient(circle at 50% 20%, rgba(14, 165, 233, 0.08) 0%, transparent 70%);
+/* Frosted Glass Surfaces */
+.ios-glass {
+  background: var(--glass);
+  backdrop-filter: saturate(180%) blur(26px);
+  -webkit-backdrop-filter: saturate(180%) blur(26px);
+  border: 0.5px solid var(--specular);
+  box-shadow: var(--shadow);
 }
 
-/* Cyber Card Glassmorphism */
-.cyber-panel {
-  background: rgba(15, 23, 42, 0.75);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(56, 189, 248, 0.15);
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5), inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
+.ios-glass-strong {
+  background: var(--glass-strong);
+  backdrop-filter: saturate(190%) blur(32px);
+  -webkit-backdrop-filter: saturate(190%) blur(32px);
+  border: 0.5px solid var(--specular);
+  box-shadow: var(--shadow);
 }
 
-.cyber-panel:hover {
-  border-color: rgba(56, 189, 248, 0.3);
+.ios-card {
+  background: var(--card);
+  border: 0.5px solid var(--line);
+  border-radius: 14px;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 
-/* High-tech Neon Glows */
-.glow-cyan {
-  box-shadow: 0 0 15px -2px rgba(56, 189, 248, 0.35);
+.ios-card-interactive:hover {
+  background: var(--card-hover);
+  border-color: var(--specular);
 }
 
-.glow-emerald {
-  box-shadow: 0 0 15px -2px rgba(52, 211, 153, 0.35);
+.ios-divider {
+  border-color: var(--line);
 }
 
-.glow-amber {
-  box-shadow: 0 0 15px -2px rgba(251, 191, 36, 0.35);
+/* Segmented Control */
+.ios-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--fill);
+  border: 0.5px solid var(--line);
 }
 
-.glow-rose {
-  box-shadow: 0 0 15px -2px rgba(244, 63, 94, 0.35);
+.ios-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.1s ease;
 }
 
-/* Custom Sleek Scrollbars */
+.ios-seg-btn:hover {
+  color: var(--text);
+}
+
+.ios-seg-btn:active {
+  transform: scale(0.97);
+}
+
+.ios-seg-btn.active {
+  background: var(--thumb-bg);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+:root[data-theme="dark"] .ios-seg-btn.active {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+/* Buttons */
+.ios-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--fill);
+  color: var(--text);
+  border: 0.5px solid var(--line);
+  transition: background-color 0.15s ease, opacity 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+}
+
+.ios-btn:hover:not(:disabled) {
+  background: var(--fill-hover);
+}
+
+.ios-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ios-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ios-btn-pill {
+  border-radius: 999px;
+}
+
+.ios-btn-primary {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.ios-btn-primary:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+
+.ios-btn-success {
+  background: var(--accent-2);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.ios-btn-success:hover:not(:disabled) {
+  background: var(--accent-2);
+  filter: brightness(1.06);
+}
+
+.ios-btn-warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: rgba(255, 159, 10, 0.32);
+}
+
+.ios-btn-warn:hover:not(:disabled) {
+  background: rgba(255, 159, 10, 0.28);
+}
+
+.ios-btn-danger {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.ios-btn-danger:hover:not(:disabled) {
+  background: var(--danger);
+  filter: brightness(1.08);
+}
+
+.ios-btn-danger-soft {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: rgba(255, 69, 58, 0.32);
+}
+
+.ios-btn-danger-soft:hover:not(:disabled) {
+  background: rgba(255, 69, 58, 0.28);
+}
+
+/* Inputs & Selects */
+.ios-input,
+.ios-select,
+.ios-textarea {
+  background: var(--input-bg);
+  color: var(--text);
+  border: 0.5px solid var(--line);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ios-input::placeholder,
+.ios-textarea::placeholder {
+  color: var(--tertiary);
+}
+
+.ios-input:focus,
+.ios-select:focus,
+.ios-textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* Native <option> readability in Windows WebView2 / Chromium dark & light themes */
+.ios-select option,
+.ios-select optgroup {
+  background-color: var(--bg-elevated);
+  color: var(--text);
+}
+
+/* Apple Range Slider */
+input[type="range"].ios-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--fill-hover);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].ios-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 0.5px solid rgba(0, 0, 0, 0.18);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.34);
+  transition: transform 0.12s ease;
+}
+
+input[type="range"].ios-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+/* Subtle macOS Scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.6);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 3px;
+  background: var(--fill-hover);
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #0284c7;
+  background: var(--muted);
 }
 
-/* React Flow Dark Overrides */
-.react-flow__pane {
-  background: transparent !important;
+/* Three.js HiDPI Canvas Containment */
+.tonybot-viewport canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
 }
 
-.react-flow__edge-path {
-  stroke-width: 2 !important;
+/* Diagnostics Spatial Hardware Topology Animations */
+@keyframes diag-flow {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
-.react-flow__controls {
-  box-shadow: 0 0 15px rgba(0, 0, 0, 0.6) !important;
-  border-radius: 8px !important;
-  overflow: hidden;
-  border: 1px solid #1e293b !important;
+@keyframes diag-radar-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-.react-flow__controls-button {
-  background: #0f172a !important;
-  border-bottom: 1px solid #1e293b !important;
-  color: #94a3b8 !important;
-  fill: #94a3b8 !important;
+@keyframes diag-ping {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
 }
 
-.react-flow__controls-button:hover {
-  background: #1e293b !important;
-  color: #38bdf8 !important;
-  fill: #38bdf8 !important;
+.diag-flow-dash {
+  stroke-dasharray: 6 6;
+  animation: diag-flow 1.1s linear infinite;
+}
+
+.diag-flow-dash-fast {
+  stroke-dasharray: 5 5;
+  animation: diag-flow 0.45s linear infinite;
+}
+
+.diag-radar-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: diag-radar-spin 2.4s linear infinite;
+}
+
+.diag-ping {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: diag-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
 }

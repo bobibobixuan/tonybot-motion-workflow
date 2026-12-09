@@ -128,6 +128,8 @@ pub struct CueStep {
     pub action: i32,
     pub action_type: i32,
     pub target_group: String, // "ALL" or specific group_tag / alias
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_uids: Option<Vec<String>>,
     pub hold_ms: u64,
 }
 
@@ -180,10 +182,14 @@ pub struct TcpCueStep {
     pub label: String,
     pub offset_ms: u64,
     pub target_group: String, // "ALL" or group_tag / alias
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_uids: Option<Vec<String>>,
     pub pose: Vec<u16>,       // 16 servo positions, 0..1000
     pub duration_ms: u16,
     pub action_group: Option<u8>, // play a stored MM32 action group instead of pose
     pub repeat: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -191,6 +197,28 @@ pub struct TcpCueStep {
 pub struct TcpDiscoveredDevice {
     pub mac: String,
     pub ip: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartScannedDevice {
+    pub ip: String,
+    pub mac: Option<String>,
+    pub device_id: Option<String>,
+    pub model: Option<RobotModel>,
+    pub supports_tcp: bool,
+    pub supports_udp: bool,
+    pub rtt_ms: u64,
+    pub subnet: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartScanReport {
+    pub devices: Vec<SmartScannedDevice>,
+    pub scanned_subnets: Vec<String>,
+    pub elapsed_ms: u64,
+    pub udp_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

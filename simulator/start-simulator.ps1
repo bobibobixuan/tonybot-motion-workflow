@@ -29,8 +29,7 @@ function Get-PythonLauncher {
   $candidates = @(
     @{ Command = "py"; Prefix = @("-3") },
     @{ Command = "python"; Prefix = @() },
-    @{ Command = "python3"; Prefix = @() },
-    @{ Command = "C:\Users\21996\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"; Prefix = @() }
+    @{ Command = "python3"; Prefix = @() }
   )
 
   foreach ($candidate in $candidates) {

@@ -23,6 +23,7 @@ import type {
   SerialUploadReport,
   ServoOffsetItem,
   ServoPosItem,
+  SmartScanReport,
   SpliceSegmentInput,
   StudioBootstrap,
   TcpActionReport,
@@ -175,12 +176,14 @@ export const api = {
   fleetTcpPing: (ip: string) => callBackend<string>("fleet_tcp_ping", { ip }),
   fleetTcpDiscover: (timeoutMs: number, hints: string[]) =>
     callBackend<TcpDiscoveredDevice[]>("fleet_tcp_discover", { timeoutMs, hints }),
+  fleetSmartScan: (timeoutMs: number, hints: string[], broadcastIp: string | null) =>
+    callBackend<SmartScanReport>("fleet_smart_scan", { timeoutMs, hints, broadcastIp }),
   fleetTcpSendPose: (targets: [string, string][], pose: number[], durationMs: number) =>
     callBackend<TcpDispatchResult[]>("fleet_tcp_send_pose", { targets, pose, durationMs }),
   fleetTcpEmergencyStop: (targets: [string, string][]) =>
     callBackend<TcpDispatchResult[]>("fleet_tcp_emergency_stop", { targets }),
-  fleetTcpPlayCue: (program: TcpCueProgram, roster: [string, string, string][]) =>
-    callBackend<TcpRunReport>("fleet_tcp_play_cue", { program, roster }),
+  fleetTcpPlayCue: (program: TcpCueProgram, roster: [string, string, string][], formationRoster?: DeviceRosterItem[]) =>
+    callBackend<TcpRunReport>("fleet_tcp_play_cue", { program, roster, formationRoster }),
   fleetTcpRunAction: (targets: [string, string][], group: number, repeat: number) =>
     callBackend<TcpDispatchResult[]>("fleet_tcp_run_action", { targets, group, repeat }),
   fleetTcpRunActionProbed: (

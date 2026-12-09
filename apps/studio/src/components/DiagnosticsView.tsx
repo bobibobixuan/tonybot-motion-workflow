@@ -1,42 +1,115 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity,
   ArrowRight,
-  Cable,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   Cpu,
+  HardDrive,
   Layers,
-  Network,
   Plus,
+  Radar,
   Radio,
   RefreshCw,
+  ShieldCheck,
   Sliders,
+  Sparkles,
   Terminal,
+  Usb,
+  Wifi,
   Zap,
 } from "lucide-react";
-import {
-  Background,
-  Controls,
-  MarkerType,
-  MiniMap,
-  ReactFlow,
-  type Edge,
-  type Node,
-} from "@xyflow/react";
 import { sound } from "../lib/sound";
 import { api, isTauriRuntime } from "../lib/tauri";
 import type {
   DeviceRosterItem,
-  DiscoveredDevice,
   HidDeviceCandidate,
   SerialPortInfoDto,
   SerialProbeResult,
+  SmartScanReport,
+  SmartScannedDevice,
 } from "../types/studio";
 
 interface Props {
   roster: DeviceRosterItem[];
   onRosterChange: (next: DeviceRosterItem[]) => void;
-  onNavigateTab: (tab: "esp32" | "actions" | "tcp") => void;
+  onNavigateTab: (tab: "esp32" | "actions" | "fleet") => void;
 }
+
+type LinkStatus = "HEALTHY" | "DEGRADED" | "OFFLINE";
+type NodeId = "host" | "esp32" | "hid" | "servos" | "wifi" | `robot:${string}`;
+type ScanStage = 0 | 1 | 2 | 3;
+
+const STATUS_COLOR: Record<LinkStatus, string> = {
+  HEALTHY: "var(--accent-2)",
+  DEGRADED: "var(--warn)",
+  OFFLINE: "var(--tertiary)",
+};
+
+const STATUS_SOFT: Record<LinkStatus, string> = {
+  HEALTHY: "var(--accent-2-soft)",
+  DEGRADED: "var(--warn-soft)",
+  OFFLINE: "var(--fill)",
+};
+
+const STATUS_LABEL: Record<LinkStatus, string> = {
+  HEALTHY: "在线就绪",
+  DEGRADED: "降级待测",
+  OFFLINE: "未连接",
+};
+
+const SERVO_LED_GROUPS: ReadonlyArray<{
+  label: string;
+  range: string;
+  ids: number[];
+  color: string;
+}> = [
+  { label: "右腿", range: "ID 1–5", ids: [1, 2, 3, 4, 5], color: "var(--accent-2)" },
+  { label: "左臂", range: "ID 6–8", ids: [6, 7, 8], color: "var(--purple)" },
+  { label: "左腿", range: "ID 9–13", ids: [9, 10, 11, 12, 13], color: "var(--warn)" },
+  { label: "右臂", range: "ID 14–16", ids: [14, 15, 16], color: "var(--accent)" },
+];
+
+const SERVO_LED_COLORS: string[] = [
+  "var(--accent-2)", "var(--accent-2)", "var(--accent-2)", "var(--accent-2)",
+  "var(--accent-2)", "var(--purple)", "var(--purple)", "var(--purple)",
+  "var(--warn)", "var(--warn)", "var(--warn)", "var(--warn)",
+  "var(--warn)", "var(--accent)", "var(--accent)", "var(--accent)",
+];
+
+const logTone = (line: string): string => {
+  if (line.includes("[PASS]") || line.includes("正常") || line.includes("完毕") || line.includes("成功")) {
+    return "text-[var(--accent-2)]";
+  }
+  if (line.includes("[ERR]") || line.includes("错误") || line.includes("异常")) {
+    return "text-[var(--danger)]";
+  }
+  if (line.includes("[WARN]") || line.includes("离线") || line.includes("未检测")) {
+    return "text-[var(--warn)]";
+  }
+  if (line.includes(">>>") || line.includes("<<<") || line.includes("[1/3]") || line.includes("[2/3]") || line.includes("[3/3]")) {
+    return "text-[var(--accent)]";
+  }
+  return "text-[var(--muted)]";
+};
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const StatusPill: React.FC<{ status: LinkStatus; compact?: boolean }> = ({ status, compact }) => (
+  <span
+    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full font-medium ${
+      compact ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-0.5 text-[11px]"
+    }`}
+    style={{ background: STATUS_SOFT[status], color: STATUS_COLOR[status] }}
+  >
+    <span
+      className={`h-1.5 w-1.5 rounded-full ${status === "HEALTHY" ? "animate-pulse" : ""}`}
+      style={{ background: STATUS_COLOR[status] }}
+    />
+    {STATUS_LABEL[status]}
+  </span>
+);
 
 export const DiagnosticsView: React.FC<Props> = ({
   roster,
@@ -44,634 +117,2129 @@ export const DiagnosticsView: React.FC<Props> = ({
   onNavigateTab,
 }) => {
   const [running, setRunning] = useState<boolean>(false);
+  const [scanStage, setScanStage] = useState<ScanStage>(0);
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
   const [ports, setPorts] = useState<SerialPortInfoDto[]>([]);
   const [probeResult, setProbeResult] = useState<SerialProbeResult | null>(null);
   const [hidDevices, setHidDevices] = useState<HidDeviceCandidate[]>([]);
-  const [onlineRobots, setOnlineRobots] = useState<DiscoveredDevice[]>([]);
+  const [smartScan, setSmartScan] = useState<SmartScanReport | null>(null);
   const [diagLogs, setDiagLogs] = useState<string[]>([]);
   const [lastRunAt, setLastRunAt] = useState<string | null>(null);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<NodeId>("host");
+  const [hoveredNodeId, setHoveredNodeId] = useState<NodeId | null>(null);
+  const [logsExpanded, setLogsExpanded] = useState<boolean>(false);
+  const [copiedLogs, setCopiedLogs] = useState<boolean>(false);
+  const [pulsePhase, setPulsePhase] = useState<number>(0);
+  const aliveRef = useRef<boolean>(true);
+  const runningRef = useRef<boolean>(false);
+  const initDiagRef = useRef<boolean>(false);
+  const logsScrollRef = useRef<HTMLDivElement | null>(null);
 
-  const appendLog = (msg: string) => {
-    setDiagLogs((prev) => [...prev, `[${new Date().toLocaleTimeString()}] ${msg}`]);
-  };
+  useEffect(() => {
+    if (logsExpanded && logsScrollRef.current) {
+      logsScrollRef.current.scrollTop = logsScrollRef.current.scrollHeight;
+    }
+  }, [diagLogs, logsExpanded]);
 
-  const runAllDiagnostics = async () => {
-    sound.ping();
+  useEffect(() => {
+    aliveRef.current = true;
+    const timer = window.setInterval(() => {
+      setPulsePhase((p) => (p + 1) % 60);
+    }, 900);
+    return () => {
+      aliveRef.current = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const appendLog = useCallback((msg: string) => {
+    const stamp = new Date().toLocaleTimeString();
+    setDiagLogs((prev) => [...prev.slice(-120), `[${stamp}] ${msg}`]);
+  }, []);
+
+  const probeEsp32Step = useCallback(async () => {
+    setScanStage(1);
+    appendLog("[1/3] 扫描串口并探针 ESP32 MicroPython REPL (115200 bps)...");
     if (!isTauriRuntime()) {
-      appendLog("提示：纯浏览器预览模式下硬件探针不可用，请在 Tauri 桌面程序中执行。");
+      await delay(320);
+      if (!aliveRef.current) return;
+      const mockPorts: SerialPortInfoDto[] = [
+        {
+          portName: "COM5",
+          portType: "USB",
+          vid: 0x1a86,
+          pid: 0x7523,
+          manufacturer: "wch.cn",
+          product: "USB-SERIAL CH340 (演示)",
+          serialNumber: "TB-ESP32-DEMO",
+          likelyEsp32: true,
+        },
+      ];
+      const mockProbe: SerialProbeResult = {
+        portName: "COM5",
+        baudRate: 115200,
+        replReady: true,
+        platform: "esp32",
+        uniqueIdHex: "246f28a9c410",
+        files: ["boot.py", "main.py", "wifi_cfg.json", "tcp_bridge.py"],
+        transcript: "MicroPython v1.23.0 on ESP32 module\r\n>>>",
+      };
+      setPorts(mockPorts);
+      setProbeResult(mockProbe);
+      appendLog("  [PASS] ESP32 REPL 已就绪 · COM5 · esp32 · 板载 4 个脚本 (演示探针)");
       return;
     }
 
-    setRunning(true);
-    setDiagLogs([]);
-    appendLog(">>> 开始执行全系统链路自检与硬件探针...");
-
-    // 1. ESP32 串口自检
     try {
-      appendLog("[1/3] 正在扫描串口并探针 ESP32 MicroPython REPL...");
       const portList = await api.esp32ListPorts();
+      if (!aliveRef.current) return;
       setPorts(portList);
       appendLog(`  发现 ${portList.length} 个可用串口设备。`);
-
       const preferred = portList.find((p) => p.likelyEsp32) ?? portList[0];
       if (preferred) {
-        appendLog(`  对候选端口 ${preferred.portName} 进行 REPL 同步探测...`);
+        appendLog(`  正在对 ${preferred.portName} 执行 MicroPython REPL 同步握手...`);
         const probe = await api.esp32Probe(preferred.portName, 115200, false);
+        if (!aliveRef.current) return;
         setProbeResult(probe);
         if (probe.replReady) {
           appendLog(
-            `  [ESP32 正常] REPL 已就绪, 芯片平台=${probe.platform ?? "未知"}, 板载文件=${probe.files.length} 个`
+            `  [PASS] ESP32 REPL 已就绪 · 平台=${probe.platform ?? "未知"} · 板载文件=${probe.files.length} 个`
           );
         } else {
-          appendLog(`  [ESP32 响应异常] 串口已开启但未获得有效 REPL 提示符。`);
+          appendLog(`  [WARN] 串口 ${preferred.portName} 已打开但未返回 REPL 提示符。`);
         }
       } else {
         setProbeResult(null);
-        appendLog("  [ESP32 离线] 未检测到已插入的 USB 串口设备。");
+        appendLog("  [WARN] ESP32 离线：未检测到已插入的 USB 串口设备。");
       }
     } catch (e) {
-      appendLog(`  [ESP32 探测错误] ${String(e)}`);
+      appendLog(`  [ERR] ESP32 探测错误：${String(e)}`);
+    }
+  }, [appendLog]);
+
+  const probeHidStep = useCallback(async () => {
+    setScanStage(2);
+    appendLog("[2/3] 枚举 MM32F103 舵机控制小板 (USB-HID 0x0483:0x5750)...");
+    if (!isTauriRuntime()) {
+      await delay(320);
+      if (!aliveRef.current) return;
+      const mockHids: HidDeviceCandidate[] = [
+        {
+          path: "\\\\?\\HID#VID_0483&PID_5750#TONYBOT_MM32_DEMO",
+          vendorId: 0x0483,
+          productId: 0x5750,
+          manufacturer: "Hiwonder",
+          productName: "Hiwonder MM32 Servo Controller (演示)",
+          hiwonderHint: true,
+          experimentalNote: "Web 预览模拟端点 (Usage Page 0x008C / 0x0001)",
+        },
+      ];
+      setHidDevices(mockHids);
+      appendLog("  [PASS] USB-HID 舵机小板已识别 · VID:0x0483 PID:0x5750 · Usage 0x008C (演示探针)");
+      return;
     }
 
-    // 2. USB-HID 舵机板自检
     try {
-      appendLog("[2/3] 正在枚举底层上位机舵机小板 (USB-HID)...");
       const hids = await api.hidProbeCandidates();
+      if (!aliveRef.current) return;
       setHidDevices(hids);
       if (hids.length > 0) {
-        appendLog(`  [USB-HID 正常] 发现 ${hids.length} 个匹配的舵机小板设备:`);
+        appendLog(`  [PASS] 发现 ${hids.length} 个 MM32 USB-HID 舵机小板端点。`);
         hids.forEach((h) => {
-          const vid = h.vendorId ? `0x${h.vendorId.toString(16)}` : "未知";
-          const pid = h.productId ? `0x${h.productId.toString(16)}` : "未知";
-          appendLog(`    - ${h.productName || "未知设备"} (VID:${vid} PID:${pid})`);
+          const vid = h.vendorId ? `0x${h.vendorId.toString(16).padStart(4, "0")}` : "????";
+          const pid = h.productId ? `0x${h.productId.toString(16).padStart(4, "0")}` : "????";
+          appendLog(`    - ${h.productName || "Hiwonder HID"} (${vid}:${pid})`);
         });
       } else {
-        appendLog("  [USB-HID 离线] 未发现匹配 0x0483 等幻尔舵机控制小板的 HID 端点。");
+        appendLog("  [WARN] USB-HID 离线：未检测到 0x0483:0x5750 幻尔舵机小板。");
       }
     } catch (e) {
-      appendLog(`  [USB-HID 探测错误] ${String(e)}`);
+      appendLog(`  [ERR] USB-HID 探测错误：${String(e)}`);
+    }
+  }, [appendLog]);
+
+  const probeNetworkStep = useCallback(async () => {
+    setScanStage(3);
+    appendLog("[3/3] 执行双模局域网智能扫描 (TCP 9028 并行握手 + UDP 9027/9025 广播)...");
+    if (!isTauriRuntime()) {
+      await delay(460);
+      if (!aliveRef.current) return;
+      const mockReport: SmartScanReport = {
+        devices: [
+          {
+            ip: "192.168.1.21",
+            mac: "AA:BB:CC:00:00:21",
+            deviceId: "Tonybot-A1",
+            model: "Tonybot",
+            supportsTcp: true,
+            supportsUdp: true,
+            rttMs: 11,
+            subnet: "192.168.1.0/24",
+          },
+          {
+            ip: "192.168.1.22",
+            mac: "AA:BB:CC:00:00:22",
+            deviceId: "Tonybot-A2",
+            model: "Tonybot",
+            supportsTcp: true,
+            supportsUdp: true,
+            rttMs: 16,
+            subnet: "192.168.1.0/24",
+          },
+          {
+            ip: "192.168.1.23",
+            mac: "AA:BB:CC:00:00:23",
+            deviceId: "Tonybot-B1",
+            model: "Tonybot",
+            supportsTcp: true,
+            supportsUdp: false,
+            rttMs: 22,
+            subnet: "192.168.1.0/24",
+          },
+        ],
+        scannedSubnets: ["192.168.1.0/24"],
+        elapsedMs: 1420,
+        udpError: null,
+      };
+      setSmartScan(mockReport);
+      appendLog("  [PASS] 双模扫描完成 · 覆盖 192.168.1.0/24 · 发现 3 台在线机器人 (演示探针)");
+      return;
     }
 
-    // 3. 局域网 UDP 群控探活
     try {
-      appendLog("[3/3] 正在局域网广播扫描在线机器人 (UDP 9025/9027)...");
-      const discovered = await api.fleetScanRobots(1200, "255.255.255.255");
-      setOnlineRobots(discovered);
-      if (discovered.length > 0) {
-        appendLog(`  [群控网络 正常] 发现 ${discovered.length} 台在线机器人:`);
-        discovered.forEach((d) => {
-          appendLog(`    - IP: ${d.ip} | 响应: ${d.rawReply.trim()} | RTT: ${d.rttMs}ms`);
+      const hints = roster.map((r) => r.ip).filter((ip) => ip.trim().length > 0);
+      const report = await api.fleetSmartScan(2200, hints, "255.255.255.255");
+      if (!aliveRef.current) return;
+      setSmartScan(report);
+      if (report.devices.length > 0) {
+        appendLog(
+          `  [PASS] 双模扫描发现 ${report.devices.length} 台在线机器人 · 网段 ${report.scannedSubnets.join(", ") || "默认"} · 耗时 ${(report.elapsedMs / 1000).toFixed(1)}s`
+        );
+        report.devices.forEach((d) => {
+          const proto = [d.supportsTcp ? "TCP" : "", d.supportsUdp ? "UDP" : ""].filter(Boolean).join("+");
+          appendLog(`    - ${d.ip} [${proto}] · ${d.deviceId ?? d.model ?? "Tonybot"} · RTT ${d.rttMs}ms`);
         });
       } else {
-        appendLog("  [群控网络] 未收到局域网机器人探针响应 (请确认 ESP32 已开机并连接同局域网)。");
+        appendLog(
+          `  [WARN] 局域网未发现响应节点（已扫 ${report.scannedSubnets.join(", ") || "默认广播"}）。`
+        );
+      }
+      if (report.udpError) {
+        appendLog(`  [WARN] UDP 通道提示：${report.udpError}`);
       }
     } catch (e) {
-      appendLog(`  [群控网络 错误] ${String(e)}`);
+      appendLog(`  [ERR] 局域网扫描错误：${String(e)}`);
     }
+  }, [appendLog, roster]);
 
-    setLastRunAt(new Date().toLocaleTimeString());
-    appendLog("<<< 全系统自检流程执行完毕。");
-    sound.success();
-    setRunning(false);
+  const runAllDiagnostics = useCallback(async () => {
+    if (runningRef.current) return;
+    runningRef.current = true;
+    sound.ping();
+    setRunning(true);
+    setIsDemoMode(!isTauriRuntime());
+    setDiagLogs([]);
+    appendLog(
+      isTauriRuntime()
+        ? ">>> 启动全系统三路硬件链路深度自检..."
+        : ">>> Web 预览模式：启动三路硬件链路动态演练探针（真机探针请在 Tauri 桌面端运行）..."
+    );
+
+    try {
+      await probeEsp32Step();
+      await probeHidStep();
+      await probeNetworkStep();
+
+      if (!aliveRef.current) return;
+      setScanStage(0);
+      setLastRunAt(new Date().toLocaleTimeString());
+      appendLog("<<< 全系统链路自检执行完毕。");
+      sound.success();
+    } finally {
+      runningRef.current = false;
+      if (aliveRef.current) setRunning(false);
+    }
+  }, [appendLog, probeEsp32Step, probeHidStep, probeNetworkStep]);
+
+  const runSingleProbe = async (target: "esp32" | "hid" | "wifi") => {
+    if (runningRef.current) return;
+    runningRef.current = true;
+    sound.click(1200);
+    setRunning(true);
+    setIsDemoMode(!isTauriRuntime());
+    try {
+      if (target === "esp32") await probeEsp32Step();
+      else if (target === "hid") await probeHidStep();
+      else await probeNetworkStep();
+      if (!aliveRef.current) return;
+      setScanStage(0);
+      setLastRunAt(new Date().toLocaleTimeString());
+      sound.success();
+    } finally {
+      runningRef.current = false;
+      if (aliveRef.current) setRunning(false);
+    }
   };
 
   useEffect(() => {
+    if (initDiagRef.current) return;
+    initDiagRef.current = true;
     void runAllDiagnostics();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const onlineRobots: SmartScannedDevice[] = smartScan?.devices ?? [];
+  const scannedSubnets = smartScan?.scannedSubnets ?? [];
+
+  const importableCount = useMemo(() => {
+    const existingByIp = new Set(roster.map((r) => r.ip));
+    const existingByMac = new Map<string, DeviceRosterItem>();
+    roster.forEach((r) => {
+      if (r.esp32Id) existingByMac.set(r.esp32Id.toUpperCase(), r);
+    });
+    let count = 0;
+    for (const d of onlineRobots) {
+      const macMatch = d.mac ? existingByMac.get(d.mac.toUpperCase()) : undefined;
+      if (macMatch) {
+        if (macMatch.ip !== d.ip) count += 1;
+      } else if (!existingByIp.has(d.ip)) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [onlineRobots, roster]);
+
   const handleImportNewRobots = async () => {
     sound.click();
-    const existingIps = new Set(roster.map((r) => r.ip));
-    const newItems: DeviceRosterItem[] = onlineRobots
-      .filter((d) => !existingIps.has(d.ip))
-      .map((d, idx) => ({
-        uid: `dev-scan-${Date.now()}-${idx}`,
-        alias: `auto-unit-${d.ip.split(".").pop() || idx + 1}`,
-        model: "Tonybot",
+    const existingByIp = new Set(roster.map((r) => r.ip));
+    const existingByMac = new Map<string, DeviceRosterItem>();
+    roster.forEach((r) => {
+      if (r.esp32Id) existingByMac.set(r.esp32Id.toUpperCase(), r);
+    });
+
+    const additions: DeviceRosterItem[] = [];
+    const ipUpdates = new Map<string, string>();
+    const base = Date.now();
+
+    onlineRobots.forEach((d, idx) => {
+      const macMatch = d.mac ? existingByMac.get(d.mac.toUpperCase()) : undefined;
+      if (macMatch) {
+        if (macMatch.ip !== d.ip) ipUpdates.set(macMatch.uid, d.ip);
+        return;
+      }
+      if (existingByIp.has(d.ip)) return;
+      additions.push({
+        uid: `dev-diag-${base}-${idx}`,
+        alias:
+          d.deviceId ||
+          (d.mac
+            ? `Tonybot-${d.mac.replace(/:/g, "").slice(-4)}`
+            : `Tonybot-${d.ip.split(".").pop() || idx + 1}`),
+        model: d.model ?? "Tonybot",
         ip: d.ip,
-        esp32Id: `esp32-${d.ip}`,
-        serialPortHint: "",
+        esp32Id: d.mac,
+        serialPortHint: null,
         groupTag: "ALL",
         enabled: true,
         lastCalibration: null,
         updatedAt: new Date().toISOString(),
-      }));
+      });
+    });
 
-    if (newItems.length === 0) {
-      appendLog("所有在线机器人已在群控台账中，无新增导入。");
+    if (additions.length === 0 && ipUpdates.size === 0) {
+      appendLog("所有发现的在线机器人已在群控台账中，无需重复入库。");
       return;
     }
 
-    const nextRoster = [...roster, ...newItems];
+    const nextRoster = [
+      ...roster.map((r) =>
+        ipUpdates.has(r.uid)
+          ? { ...r, ip: ipUpdates.get(r.uid)!, updatedAt: new Date().toISOString() }
+          : r
+      ),
+      ...additions,
+    ];
     onRosterChange(nextRoster);
     if (isTauriRuntime()) {
       await api.fleetSaveRoster(nextRoster);
     }
     sound.success();
-    appendLog(`已成功将 ${newItems.length} 台新机器人导入群控台账！`);
+    appendLog(
+      `[PASS] 已导入 ${additions.length} 台新设备至群控台账${ipUpdates.size > 0 ? `，同步更新 ${ipUpdates.size} 个 DHCP IP` : ""}！`
+    );
   };
 
-  const esp32Status = probeResult?.replReady
+  const handleCopyLogs = async () => {
+    try {
+      await navigator.clipboard.writeText(diagLogs.join("\n"));
+      setCopiedLogs(true);
+      sound.click(1500);
+      window.setTimeout(() => setCopiedLogs(false), 1600);
+    } catch {
+      appendLog("[WARN] 剪贴板权限受限，未能复制日志。");
+    }
+  };
+
+  // ---- Derived telemetry metrics ------------------------------------------
+  const esp32Status: LinkStatus = probeResult?.replReady
     ? "HEALTHY"
     : ports.length > 0
-    ? "DEGRADED"
-    : "OFFLINE";
+      ? "DEGRADED"
+      : "OFFLINE";
+  const hidStatus: LinkStatus = hidDevices.length > 0 ? "HEALTHY" : "OFFLINE";
+  const wifiStatus: LinkStatus = onlineRobots.length > 0 ? "HEALTHY" : "OFFLINE";
+  const servoStatus: LinkStatus = hidStatus === "HEALTHY" ? "HEALTHY" : "OFFLINE";
 
-  const hidStatus = hidDevices.length > 0 ? "HEALTHY" : "OFFLINE";
+  const readyLinks =
+    (esp32Status === "HEALTHY" ? 1 : 0) +
+    (hidStatus === "HEALTHY" ? 1 : 0) +
+    (wifiStatus === "HEALTHY" ? 1 : 0);
 
-  // Build ReactFlow Nodes & Edges dynamically
-  const { nodes, edges } = useMemo(() => {
-    const nList: Node[] = [];
-    const eList: Edge[] = [];
+  const healthScore = useMemo(() => {
+    let score = 0;
+    if (esp32Status === "HEALTHY") score += 34;
+    else if (esp32Status === "DEGRADED") score += 16;
+    if (hidStatus === "HEALTHY") score += 33;
+    if (wifiStatus === "HEALTHY") score += 33;
+    return score;
+  }, [esp32Status, hidStatus, wifiStatus]);
 
-    // Node 1: PC Host Workstation
-    nList.push({
-      id: "host",
-      position: { x: 30, y: 155 },
-      data: {
-        label: (
-          <div className="flex flex-col text-left">
-            <span className="font-bold text-sky-400 flex items-center gap-1.5">
-              <Activity className="w-3.5 h-3.5" /> PC 宿主机 Studio
-            </span>
-            <span className="text-[10px] text-slate-400">双 USB 独立引出控制端</span>
-          </div>
-        ),
-      },
-      style: {
-        background: "rgba(15, 23, 42, 0.9)",
-        border: "1px solid #38bdf8",
-        borderRadius: "10px",
-        padding: "8px 12px",
-        boxShadow: "0 0 15px rgba(56,189,248,0.25)",
-      },
+  const scoreColor =
+    healthScore >= 90
+      ? "var(--accent-2)"
+      : healthScore >= 34
+        ? "var(--warn)"
+        : "var(--tertiary)";
+
+  const avgRttMs = useMemo(() => {
+    if (onlineRobots.length === 0) return null;
+    const sum = onlineRobots.reduce((acc, r) => acc + Math.max(1, r.rttMs), 0);
+    return Math.round(sum / onlineRobots.length);
+  }, [onlineRobots]);
+
+  const primaryPortName =
+    probeResult?.portName ?? ports.find((p) => p.likelyEsp32)?.portName ?? ports[0]?.portName ?? null;
+
+  // Dynamic robots rendered on SVG right-bottom (show up to 3 stacked cards cleanly)
+  const visibleRobots = onlineRobots.slice(0, 3);
+  const extraRobotCount = Math.max(0, onlineRobots.length - visibleRobots.length);
+
+  const selectedRobot: SmartScannedDevice | null = selectedNodeId.startsWith("robot:")
+    ? onlineRobots.find((r) => `robot:${r.ip}` === selectedNodeId) ?? null
+    : null;
+
+  const selectedNodeLabel = useMemo(() => {
+    if (selectedNodeId === "host") return "主机中枢";
+    if (selectedNodeId === "esp32") return "ESP32 串口";
+    if (selectedNodeId === "hid") return "MM32 HID";
+    if (selectedNodeId === "servos") return "16-DOF 舵机";
+    if (selectedNodeId === "wifi") return "Wi-Fi 网桥";
+    return selectedRobot?.ip ?? selectedNodeId.replace(/^robot:/, "");
+  }, [selectedNodeId, selectedRobot]);
+
+  // SVG Health Ring math
+  const ringR = 21;
+  const ringC = 2 * Math.PI * ringR;
+  const ringOffset = ringC * (1 - healthScore / 100);
+
+  // Topology trace path definitions (viewBox 920 x 470)
+  const PATH_HOST_ESP32 = "M 222 214 C 272 214, 276 88, 330 88";
+  const PATH_HOST_HID = "M 222 232 L 330 232";
+  const PATH_HOST_WIFI = "M 222 250 C 272 250, 276 376, 330 376";
+  const PATH_ESP32_HID = "M 438 134 L 438 186";
+  const PATH_HID_SERVOS = "M 546 232 C 594 232, 598 148, 650 148";
+
+  const robotAnchorY = (idx: number, count: number): number => {
+    if (count <= 1) return 376;
+    if (count === 2) return idx === 0 ? 338 : 410;
+    return 298 + idx * 64;
+  };
+
+  const isSelected = (id: NodeId) => selectedNodeId === id;
+  const isHovered = (id: NodeId) => hoveredNodeId === id;
+
+  const selectNode = (id: NodeId) => {
+    setSelectedNodeId(id);
+    sound.click(1480);
+  };
+
+  // Animated sparkline bars for footer telemetry strip
+  const activityBars = (active: boolean, seed: number) =>
+    Array.from({ length: 8 }, (_, i) => {
+      if (!active) return 22;
+      const v = Math.sin((pulsePhase + i * 1.7 + seed) * 0.9) * 32 + 58;
+      return Math.round(Math.max(24, Math.min(96, v)));
     });
-
-    // Node 2: ESP32 Serial Node (USB Cable 1)
-    const esp32Color = esp32Status === "HEALTHY" ? "#34d399" : esp32Status === "DEGRADED" ? "#fbbf24" : "#ef4444";
-    nList.push({
-      id: "esp32",
-      position: { x: 320, y: 30 },
-      data: {
-        label: (
-          <div className="flex flex-col text-left">
-            <span className="font-bold flex items-center gap-1.5" style={{ color: esp32Color }}>
-              <Cpu className="w-3.5 h-3.5" /> ESP32 主控板 (独立 USB 串口)
-            </span>
-            <span className="text-[10px] text-slate-400">
-              {probeResult?.replReady
-                ? `${probeResult.platform} · REPL Ready`
-                : ports.length > 0
-                ? `${ports.length} 串口设备可用`
-                : "未接入 USB 串口线"}
-            </span>
-          </div>
-        ),
-      },
-      style: {
-        background: "rgba(15, 23, 42, 0.9)",
-        border: `1px solid ${esp32Color}`,
-        borderRadius: "10px",
-        padding: "8px 12px",
-        boxShadow: `0 0 15px ${esp32Color}40`,
-      },
-    });
-
-    // Edge 1: Host -> ESP32 via Independent USB Serial Cable
-    eList.push({
-      id: "e-host-esp32",
-      source: "host",
-      target: "esp32",
-      animated: esp32Status === "HEALTHY",
-      label: "USB 线 ① (COM 串口)",
-      labelStyle: { fill: "#7dd3fc", fontSize: 10, fontWeight: 500 },
-      labelBgStyle: { fill: "#0f172a", fillOpacity: 0.85 },
-      labelBgPadding: [4, 2],
-      labelBgBorderRadius: 4,
-      style: { stroke: esp32Color, strokeWidth: 2 },
-      markerEnd: { type: MarkerType.ArrowClosed, color: esp32Color },
-    });
-
-    // Node 3: HID Servo Sub-Board (USB Cable 2)
-    const hidColor = hidStatus === "HEALTHY" ? "#34d399" : "#64748b";
-    nList.push({
-      id: "hid",
-      position: { x: 320, y: 155 },
-      data: {
-        label: (
-          <div className="flex flex-col text-left">
-            <span className="font-bold flex items-center gap-1.5" style={{ color: hidColor }}>
-              <Sliders className="w-3.5 h-3.5" /> MM32 舵机驱动小板 (独立 USB-HID)
-            </span>
-            <span className="text-[10px] text-slate-400">
-              {hidDevices.length > 0 ? `${hidDevices[0]?.productName || "HID 连线就绪"}` : "未接入 USB-HID 线"}
-            </span>
-          </div>
-        ),
-      },
-      style: {
-        background: "rgba(15, 23, 42, 0.9)",
-        border: `1px solid ${hidColor}`,
-        borderRadius: "10px",
-        padding: "8px 12px",
-        boxShadow: `0 0 15px ${hidColor}40`,
-      },
-    });
-
-    // Edge 2: Host -> HID via Independent USB-HID Cable
-    eList.push({
-      id: "e-host-hid",
-      source: "host",
-      target: "hid",
-      animated: hidStatus === "HEALTHY",
-      label: "USB 线 ② (USB-HID)",
-      labelStyle: { fill: "#fde047", fontSize: 10, fontWeight: 500 },
-      labelBgStyle: { fill: "#0f172a", fillOpacity: 0.85 },
-      labelBgPadding: [4, 2],
-      labelBgBorderRadius: 4,
-      style: { stroke: hidColor, strokeWidth: 2 },
-      markerEnd: { type: MarkerType.ArrowClosed, color: hidColor },
-    });
-
-    // Edge 3: ESP32 <-> HID Internal On-board Serial (UART2 TX2=IO17, RX2=IO16)
-    eList.push({
-      id: "e-esp32-hid",
-      source: "esp32",
-      target: "hid",
-      animated: esp32Status === "HEALTHY" && hidStatus === "HEALTHY",
-      label: "机体内部板间 UART2 (IO16/17)",
-      labelStyle: { fill: "#94a3b8", fontSize: 9 },
-      labelBgStyle: { fill: "#0f172a", fillOpacity: 0.85 },
-      labelBgPadding: [3, 2],
-      labelBgBorderRadius: 4,
-      style: { stroke: "#64748b", strokeWidth: 1.5, strokeDasharray: "4 4" },
-      markerEnd: { type: MarkerType.ArrowClosed, color: "#94a3b8" },
-    });
-
-    // Node 4: 16-channel Servo Actuator Group
-    nList.push({
-      id: "servos",
-      position: { x: 640, y: 155 },
-      data: {
-        label: (
-          <div className="flex flex-col text-left">
-            <span className="font-bold text-cyan-400 flex items-center gap-1.5">
-              <Zap className="w-3.5 h-3.5" /> 16 路高压串行总线舵机组
-            </span>
-            <span className="text-[10px] text-slate-400">
-              LX-824HV · 机器人关节执行机构
-            </span>
-          </div>
-        ),
-      },
-      style: {
-        background: "rgba(15, 23, 42, 0.9)",
-        border: "1px solid #06b6d4",
-        borderRadius: "10px",
-        padding: "8px 12px",
-        boxShadow: "0 0 15px rgba(6, 182, 212, 0.25)",
-      },
-    });
-
-    // Edge 4: HID -> Servos (16-ch Bus)
-    eList.push({
-      id: "e-hid-servos",
-      source: "hid",
-      target: "servos",
-      animated: hidStatus === "HEALTHY",
-      label: "16路并联驱动总线",
-      labelStyle: { fill: "#06b6d4", fontSize: 9 },
-      labelBgStyle: { fill: "#0f172a", fillOpacity: 0.85 },
-      labelBgPadding: [3, 2],
-      labelBgBorderRadius: 4,
-      style: { stroke: "#06b6d4", strokeWidth: 2 },
-      markerEnd: { type: MarkerType.ArrowClosed, color: "#06b6d4" },
-    });
-
-    // Node 5: UDP WiFi Broadcast Cloud
-    nList.push({
-      id: "wifi",
-      position: { x: 320, y: 280 },
-      data: {
-        label: (
-          <div className="flex flex-col text-left">
-            <span className="font-bold text-emerald-400 flex items-center gap-1.5">
-              <Radio className="w-3.5 h-3.5" /> UDP 群控广播网络
-            </span>
-            <span className="text-[10px] text-slate-400">255.255.255.255:9025 / 9027</span>
-          </div>
-        ),
-      },
-      style: {
-        background: "rgba(15, 23, 42, 0.9)",
-        border: "1px solid #10b981",
-        borderRadius: "10px",
-        padding: "8px 12px",
-        boxShadow: "0 0 15px rgba(16, 185, 129, 0.25)",
-      },
-    });
-
-    // Edge 5: Host -> WiFi
-    eList.push({
-      id: "e-host-wifi",
-      source: "host",
-      target: "wifi",
-      animated: true,
-      label: "Wi-Fi 无线网络",
-      labelStyle: { fill: "#34d399", fontSize: 9 },
-      labelBgStyle: { fill: "#0f172a", fillOpacity: 0.85 },
-      labelBgPadding: [3, 2],
-      labelBgBorderRadius: 4,
-      style: { stroke: "#10b981", strokeWidth: 2 },
-      markerEnd: { type: MarkerType.ArrowClosed, color: "#10b981" },
-    });
-
-    // Dynamic Nodes for Online Robots
-    if (onlineRobots.length === 0) {
-      nList.push({
-        id: "no-robot",
-        position: { x: 640, y: 280 },
-        data: {
-          label: (
-            <div className="flex flex-col text-left">
-              <span className="font-medium text-slate-400">无在线机器人</span>
-              <span className="text-[10px] text-slate-500">等待机器人开机连网...</span>
-            </div>
-          ),
-        },
-        style: {
-          background: "rgba(15, 23, 42, 0.6)",
-          border: "1px dashed #475569",
-          borderRadius: "8px",
-          padding: "6px 10px",
-        },
-      });
-      eList.push({
-        id: "e-wifi-none",
-        source: "wifi",
-        target: "no-robot",
-        style: { stroke: "#475569", strokeDasharray: "3 3" },
-      });
-    } else {
-      onlineRobots.forEach((robot, idx) => {
-        const robId = `robot-${robot.ip}`;
-        nList.push({
-          id: robId,
-          position: { x: 640, y: 240 + idx * 75 },
-          data: {
-            label: (
-              <div className="flex flex-col text-left">
-                <span className="font-bold text-slate-100 flex items-center justify-between gap-2">
-                  <span>{robot.ip}</span>
-                  <span className="text-[10px] font-mono text-emerald-400">{robot.rttMs}ms</span>
-                </span>
-                <span className="text-[10px] text-slate-400">
-                  {robot.model || "Tonybot"} · 在线就绪
-                </span>
-              </div>
-            ),
-          },
-          style: {
-            background: "rgba(15, 23, 42, 0.95)",
-            border: "1px solid #34d399",
-            borderRadius: "10px",
-            padding: "8px 12px",
-            boxShadow: "0 0 15px rgba(52, 211, 153, 0.3)",
-          },
-        });
-
-        eList.push({
-          id: `e-wifi-${robot.ip}`,
-          source: "wifi",
-          target: robId,
-          animated: true,
-          style: { stroke: "#34d399", strokeWidth: 2 },
-          markerEnd: { type: MarkerType.ArrowClosed, color: "#34d399" },
-        });
-      });
-    }
-
-    return { nodes: nList, edges: eList };
-  }, [esp32Status, hidStatus, ports, probeResult, hidDevices, onlineRobots]);
 
   return (
-    <div className="flex flex-col gap-3 h-full overflow-hidden">
-      {/* Top Header Card */}
-      <div className="rounded-xl border border-sky-900/40 bg-slate-900/80 p-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-lg">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500/20 to-emerald-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)]">
-            <Network className="w-5 h-5 animate-pulse" />
+    <div className="h-full w-full p-3 flex flex-col gap-2.5 overflow-hidden select-none">
+      {/* ===== Top Spatial Telemetry Command Bar ===== */}
+      <div className="ios-glass rounded-[20px] px-4 py-3 shrink-0 flex flex-wrap xl:flex-nowrap items-center justify-between gap-3">
+        {/* Left: Health Gauge Ring + Title */}
+        <div className="flex items-center gap-3.5 min-w-[235px]">
+          <div className="relative h-[54px] w-[54px] shrink-0 flex items-center justify-center">
+            {healthScore > 0 && (
+              <div
+                className="absolute inset-1 rounded-full blur-md opacity-25 pointer-events-none"
+                style={{ background: scoreColor }}
+              />
+            )}
+            <svg viewBox="0 0 54 54" className="h-full w-full -rotate-90">
+              <circle
+                cx={27}
+                cy={27}
+                r={ringR}
+                fill="none"
+                stroke="var(--fill-hover)"
+                strokeWidth={4.5}
+              />
+              <circle
+                cx={27}
+                cy={27}
+                r={ringR}
+                fill="none"
+                stroke={scoreColor}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+                strokeDasharray={ringC}
+                strokeDashoffset={ringOffset}
+                style={{ transition: "stroke-dashoffset 0.65s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.3s ease" }}
+              />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+              <span className="font-mono text-[14px] font-bold tabular-nums text-[var(--text)]">
+                {healthScore}
+              </span>
+              <span className="text-[8px] font-semibold uppercase tracking-wider text-[var(--tertiary)]">
+                SCORE
+              </span>
+            </div>
           </div>
-          <div>
-            <div className="text-sm font-bold text-slate-100 flex items-center gap-2">
-              全交互硬件链路态势拓扑 (Interactive Hardware Topology)
-              {lastRunAt && (
-                <span className="text-[11px] font-normal text-slate-400">
-                  巡检时间: {lastRunAt}
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="text-[14px] font-semibold tracking-tight text-[var(--text)] truncate">
+                硬件链路自检中心
+              </h1>
+              {isDemoMode ? (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium shrink-0"
+                  style={{ background: "var(--purple-soft)", color: "var(--purple)" }}
+                  title="浏览器预览模式使用模拟硬件探针展示动态拓扑；真机检测请在桌面端运行"
+                >
+                  <Sparkles className="h-2.5 w-2.5" /> 演示探针
+                </span>
+              ) : (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono font-medium shrink-0"
+                  style={{ background: STATUS_SOFT[readyLinks === 3 ? "HEALTHY" : readyLinks > 0 ? "DEGRADED" : "OFFLINE"], color: scoreColor }}
+                >
+                  {readyLinks}/3 就绪
                 </span>
               )}
             </div>
-            <div className="text-xs text-slate-400">
-              基于 React Flow 的微动效拓扑图，点击节点可查看详情并一键穿梭各功能面板
-            </div>
+            <p className="text-[11px] text-[var(--muted)] mt-0.5 truncate">
+              {running
+                ? scanStage === 1
+                  ? "正在探测 [1/3] ESP32 USB 串口与 REPL..."
+                  : scanStage === 2
+                    ? "正在枚举 [2/3] MM32F103 USB-HID 驱动板..."
+                    : "正在执行 [3/3] TCP 9028 + UDP 9027 双模局域网扫描..."
+                : lastRunAt
+                  ? `上次全检 ${lastRunAt} · 双 USB + Wi-Fi 混合链路`
+                  : "准备就绪 · 点击右侧按钮开始全链路深度自检"}
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {onlineRobots.length > 0 && (
-            <button
-              onClick={handleImportNewRobots}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500 text-emerald-200 text-xs font-medium transition cursor-pointer shadow-[0_0_12px_rgba(16,185,129,0.2)]"
-            >
-              <Plus className="w-3.5 h-3.5" /> 将 {onlineRobots.length} 台机器人导入台账
-            </button>
-          )}
-
+        {/* Center: 3 Interactive Link Status Pills */}
+        <div className="grid grid-cols-3 gap-2 flex-1 min-w-0 max-w-[680px]">
+          {/* ① ESP32 Serial */}
           <button
-            onClick={runAllDiagnostics}
-            disabled={running}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 text-white font-medium text-xs shadow-lg transition cursor-pointer"
+            type="button"
+            onClick={() => selectNode("esp32")}
+            className="ios-card ios-card-interactive px-3 py-2 text-left flex flex-col gap-1 transition-all"
+            style={{
+              borderColor: isSelected("esp32")
+                ? "var(--accent)"
+                : scanStage === 1
+                  ? "var(--accent)"
+                  : undefined,
+              boxShadow: isSelected("esp32") ? "0 0 0 1px var(--accent)" : undefined,
+            }}
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${running ? "animate-spin" : ""}`} />
-            {running ? "正在巡检全系统..." : "全系统一键体检"}
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text)] truncate">
+                <Cpu className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                ESP32 串口
+              </span>
+              <StatusPill status={esp32Status} compact />
+            </div>
+            <div className="flex items-center justify-between text-[10px] text-[var(--muted)] font-mono">
+              <span className="truncate">
+                {primaryPortName ? `${primaryPortName} · 115200` : "未检出 COM"}
+              </span>
+              <span className="shrink-0 text-[var(--tertiary)]">
+                {probeResult?.replReady ? `${probeResult.files.length} 文件` : "REPL —"}
+              </span>
+            </div>
+          </button>
+
+          {/* ② MM32 HID */}
+          <button
+            type="button"
+            onClick={() => selectNode("hid")}
+            className="ios-card ios-card-interactive px-3 py-2 text-left flex flex-col gap-1 transition-all"
+            style={{
+              borderColor: isSelected("hid")
+                ? "var(--warn)"
+                : scanStage === 2
+                  ? "var(--warn)"
+                  : undefined,
+              boxShadow: isSelected("hid") ? "0 0 0 1px var(--warn)" : undefined,
+            }}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text)] truncate">
+                <Sliders className="h-3.5 w-3.5 shrink-0 text-[var(--warn)]" />
+                MM32 HID
+              </span>
+              <StatusPill status={hidStatus} compact />
+            </div>
+            <div className="flex items-center justify-between text-[10px] text-[var(--muted)] font-mono">
+              <span className="truncate">0x0483:0x5750</span>
+              <span className="shrink-0 text-[var(--tertiary)]">
+                {hidDevices.length > 0 ? `${hidDevices.length} 端点` : "未接入"}
+              </span>
+            </div>
+          </button>
+
+          {/* ③ Wi-Fi Dual-Mode Fleet */}
+          <button
+            type="button"
+            onClick={() => selectNode("wifi")}
+            className="ios-card ios-card-interactive px-3 py-2 text-left flex flex-col gap-1 transition-all"
+            style={{
+              borderColor:
+                isSelected("wifi") || selectedNodeId.startsWith("robot:")
+                  ? "var(--accent-2)"
+                  : scanStage === 3
+                    ? "var(--accent-2)"
+                    : undefined,
+              boxShadow:
+                isSelected("wifi") || selectedNodeId.startsWith("robot:")
+                  ? "0 0 0 1px var(--accent-2)"
+                  : undefined,
+            }}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text)] truncate">
+                <Wifi className="h-3.5 w-3.5 shrink-0 text-[var(--accent-2)]" />
+                Wi-Fi 机群
+              </span>
+              <StatusPill status={wifiStatus} compact />
+            </div>
+            <div className="flex items-center justify-between text-[10px] text-[var(--muted)] font-mono">
+              <span className="truncate">
+                {onlineRobots.length > 0 ? `${onlineRobots.length} 台在线` : "无响应节点"}
+              </span>
+              <span className="shrink-0 text-[var(--accent-2)]">
+                {avgRttMs !== null ? `均 ${avgRttMs}ms` : "TCP/UDP"}
+              </span>
+            </div>
+          </button>
+        </div>
+
+        {/* Right: Primary Scan Trigger */}
+        <div className="flex items-center gap-2 shrink-0">
+          {onlineRobots.length > 0 &&
+            (importableCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => void handleImportNewRobots()}
+                className="ios-btn ios-btn-success ios-btn-pill px-3"
+                title="将新发现或更换 IP 的在线机器人一键同步至多机群控台账"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                入库 ({importableCount})
+              </button>
+            ) : (
+              <span
+                className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-medium"
+                style={{ background: "var(--accent-2-soft)", color: "var(--accent-2)" }}
+                title="全部发现的在线设备均已登记在群控台账中"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                已全部入库
+              </span>
+            ))}
+          <button
+            type="button"
+            onClick={() => void runAllDiagnostics()}
+            disabled={running}
+            className="ios-btn ios-btn-primary ios-btn-pill px-4 shadow-sm"
+          >
+            {running ? (
+              <Radar className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            {running ? `扫描中 (${scanStage}/3)` : "一键深度自检"}
           </button>
         </div>
       </div>
 
-      {/* Physical Wiring Notice Banner */}
-      <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-sky-950/40 border border-sky-800/60 text-xs text-sky-200 shadow-sm shrink-0">
-        <Cable className="w-4 h-4 text-sky-400 shrink-0" />
-        <span className="font-semibold text-sky-300">硬件物理接线说明：</span>
-        <span className="text-slate-300">
-          上位机与机器人之间是<b>各插一条独立的 USB 数据线</b>（共 2 条）：USB 线 ① 连 <b>ESP32 主控板</b>（串口/配网/MicroPython）；USB 线 ② 连 <b>MM32 舵机驱动板</b>（USB-HID/Flash 固化烧录/手掰示教/零位校准）。机器人机身内部两板通过 <b>UART2 (IO16/17)</b> 串口总线互联。
-        </span>
-      </div>
+      {/* ===== Middle Main Workspace: Spatial Topology Stage + Glass Inspector ===== */}
+      <div className="flex-1 min-h-0 flex gap-2.5 overflow-hidden">
+        {/* Left/Center: Interactive SVG Hardware Blueprint & Live Signal Flow */}
+        <div className="ios-glass rounded-[20px] flex-1 min-w-0 relative flex flex-col overflow-hidden">
+          {/* Floating HUD Top Bar */}
+          <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-center justify-between gap-2">
+            <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-[var(--glass-strong)] border border-[var(--line)] px-3 py-1 text-[11px] text-[var(--muted)] backdrop-blur-xl">
+              <span
+                className="h-2 w-2 rounded-full animate-pulse"
+                style={{ background: running ? "var(--accent)" : scoreColor }}
+              />
+              <span className="font-medium text-[var(--text)]">硬件拓扑总线蓝图</span>
+              <span className="text-[var(--tertiary)]">· 点击任意芯片或节点查看详情</span>
+            </div>
 
-      {/* Main Grid: React Flow Interactive Canvas + Inspection Drawer */}
-      <div className="flex-1 min-h-0 grid grid-cols-12 gap-3 overflow-hidden">
-        {/* React Flow Topology Canvas (8 cols) */}
-        <div className="col-span-12 lg:col-span-8 rounded-xl border border-slate-800 bg-slate-950/90 relative overflow-hidden flex flex-col shadow-inner">
-          <div className="absolute top-2.5 left-3 z-10 text-[11px] font-mono text-slate-400 flex items-center gap-2 bg-slate-900/80 px-2.5 py-1 rounded-md border border-slate-800">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-            <span>实时数据流拓扑 (支持拖拽/滚轮缩放)</span>
+            <div className="hidden md:flex items-center gap-1.5">
+              <span className="rounded-full bg-[var(--glass-strong)] border border-[var(--line)] px-2.5 py-1 font-mono text-[10px] text-[var(--muted)] backdrop-blur-xl">
+                USB① 115200
+              </span>
+              <span className="rounded-full bg-[var(--glass-strong)] border border-[var(--line)] px-2.5 py-1 font-mono text-[10px] text-[var(--muted)] backdrop-blur-xl">
+                USB② HID-64B
+              </span>
+              <span className="rounded-full bg-[var(--glass-strong)] border border-[var(--line)] px-2.5 py-1 font-mono text-[10px] text-[var(--muted)] backdrop-blur-xl">
+                TCP 9028 · UDP 9027
+              </span>
+            </div>
           </div>
 
-          <div className="flex-1 w-full h-full">
-            <ReactFlow
-              nodes={nodes}
-              edges={edges}
-              fitView
-              onNodeClick={(_, node) => {
-                setSelectedNodeId(node.id);
-                sound.click(1600);
-              }}
+          {/* Interactive SVG Signal-Flow Stage */}
+          <div className="flex-1 min-h-0 w-full flex items-center justify-center px-2 pt-10 pb-1">
+            <svg
+              viewBox="0 0 920 470"
+              preserveAspectRatio="xMidYMid meet"
+              className="h-full w-full"
+              aria-label="Tonybot 双 USB 与双模无线硬件拓扑图"
             >
-              <Background color="#334155" gap={24} size={1} />
-              <Controls position="bottom-right" />
-              <MiniMap
-                nodeColor={(n) => (n.id.includes("robot") ? "#34d399" : "#38bdf8")}
-                maskColor="rgba(15, 23, 42, 0.8)"
-                className="rounded-lg overflow-hidden border border-slate-800"
+              <defs>
+                {/* Blueprint Micro Dot Grid */}
+                <pattern id="diag-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+                  <circle cx="12" cy="12" r="0.9" fill="var(--tertiary)" opacity="0.28" />
+                </pattern>
+
+                {/* Ambient Radial Halos */}
+                <radialGradient id="glow-accent" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+                </radialGradient>
+                <radialGradient id="glow-green" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="var(--accent-2)" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="var(--accent-2)" stopOpacity="0" />
+                </radialGradient>
+                <radialGradient id="glow-warn" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="var(--warn)" stopOpacity="0.2" />
+                  <stop offset="100%" stopColor="var(--warn)" stopOpacity="0" />
+                </radialGradient>
+                <radialGradient id="glow-purple" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="var(--purple)" stopOpacity="0.2" />
+                  <stop offset="100%" stopColor="var(--purple)" stopOpacity="0" />
+                </radialGradient>
+
+                {/* Radar Sweep Cone Gradient */}
+                <linearGradient id="radar-sweep" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="var(--accent-2)" stopOpacity="0.45" />
+                  <stop offset="100%" stopColor="var(--accent-2)" stopOpacity="0" />
+                </linearGradient>
+
+                {/* Packet Glow Filter */}
+                <filter id="packet-glow" x="-60%" y="-60%" width="220%" height="220%">
+                  <feGaussianBlur stdDeviation="2.5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+
+                {/* Motion Paths */}
+                <path id="mp-host-esp32" d={PATH_HOST_ESP32} />
+                <path id="mp-host-hid" d={PATH_HOST_HID} />
+                <path id="mp-host-wifi" d={PATH_HOST_WIFI} />
+                <path id="mp-esp32-hid" d={PATH_ESP32_HID} />
+                <path id="mp-hid-servos" d={PATH_HID_SERVOS} />
+                {visibleRobots.map((robot, idx) => {
+                  const targetY = robotAnchorY(idx, visibleRobots.length);
+                  return (
+                    <path
+                      key={`def-${robot.ip}`}
+                      id={`mp-wifi-robot-${idx}`}
+                      d={`M 546 376 C 594 376, 602 ${targetY}, 650 ${targetY}`}
+                    />
+                  );
+                })}
+              </defs>
+
+              {/* Background Grid Frame */}
+              <rect x={8} y={8} width={904} height={454} rx={16} fill="url(#diag-grid)" />
+
+              {/* Subtle Ambient Halos behind active chips */}
+              <circle cx={126} cy={232} r={108} fill="url(#glow-accent)" />
+              {esp32Status === "HEALTHY" && <circle cx={438} cy={88} r={92} fill="url(#glow-accent)" />}
+              {hidStatus === "HEALTHY" && <circle cx={438} cy={232} r={92} fill="url(#glow-warn)" />}
+              {servoStatus === "HEALTHY" && <circle cx={766} cy={148} r={104} fill="url(#glow-purple)" />}
+              {(wifiStatus === "HEALTHY" || scanStage === 3) && (
+                <circle cx={438} cy={376} r={108} fill="url(#glow-green)" />
+              )}
+
+              {/* Subtle Robot Chassis Group Box (ESP32 + MM32 + Servos) */}
+              <rect
+                x={314}
+                y={22}
+                width={584}
+                height={264}
+                rx={18}
+                fill="none"
+                stroke="var(--line)"
+                strokeWidth={1.2}
+                strokeDasharray="5 5"
               />
-            </ReactFlow>
+              <text
+                x={328}
+                y={37}
+                fontSize={9}
+                fontFamily="ui-monospace, monospace"
+                fill="var(--tertiary)"
+                letterSpacing="1.2"
+              >
+                TONYBOT ON-BOARD ARCHITECTURE · DUAL-USB + 16-DOF BUS
+              </text>
+
+              {/* ===== SIGNAL TRACES & FLOWING PACKETS ===== */}
+
+              {/* Trace 1: Host -> ESP32 (USB ① COM) */}
+              <path
+                d={PATH_HOST_ESP32}
+                fill="none"
+                stroke={STATUS_COLOR[esp32Status]}
+                strokeWidth={esp32Status === "HEALTHY" || scanStage === 1 ? 2.6 : 1.6}
+                strokeOpacity={esp32Status === "OFFLINE" && scanStage !== 1 ? 0.35 : 0.65}
+              />
+              {(esp32Status === "HEALTHY" || scanStage === 1) && (
+                <>
+                  <path
+                    d={PATH_HOST_ESP32}
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth={2.4}
+                    className={scanStage === 1 ? "diag-flow-dash-fast" : "diag-flow-dash"}
+                  />
+                  <circle r={3.6} fill="var(--accent)" filter="url(#packet-glow)">
+                    <animateMotion dur={scanStage === 1 ? "0.9s" : "2.1s"} repeatCount="indefinite">
+                      <mpath href="#mp-host-esp32" />
+                    </animateMotion>
+                  </circle>
+                  <circle r={2.4} fill="var(--accent-2)" opacity={0.85}>
+                    <animateMotion
+                      dur={scanStage === 1 ? "0.9s" : "2.1s"}
+                      begin="1.05s"
+                      repeatCount="indefinite"
+                    >
+                      <mpath href="#mp-host-esp32" />
+                    </animateMotion>
+                  </circle>
+                </>
+              )}
+              <g transform="translate(274, 128)">
+                <rect
+                  x={-48}
+                  y={-10}
+                  width={96}
+                  height={20}
+                  rx={10}
+                  fill="var(--glass-strong)"
+                  stroke="var(--line)"
+                  strokeWidth={0.8}
+                />
+                <text
+                  textAnchor="middle"
+                  y={3.5}
+                  fontSize={9}
+                  fontWeight={600}
+                  fill={esp32Status === "HEALTHY" ? "var(--accent)" : "var(--muted)"}
+                >
+                  USB ① 串口 COM
+                </text>
+              </g>
+
+              {/* Trace 2: Host -> MM32 (USB ② HID) */}
+              <path
+                d={PATH_HOST_HID}
+                fill="none"
+                stroke={STATUS_COLOR[hidStatus]}
+                strokeWidth={hidStatus === "HEALTHY" || scanStage === 2 ? 2.6 : 1.6}
+                strokeOpacity={hidStatus === "OFFLINE" && scanStage !== 2 ? 0.35 : 0.65}
+              />
+              {(hidStatus === "HEALTHY" || scanStage === 2) && (
+                <>
+                  <path
+                    d={PATH_HOST_HID}
+                    fill="none"
+                    stroke="var(--warn)"
+                    strokeWidth={2.4}
+                    className={scanStage === 2 ? "diag-flow-dash-fast" : "diag-flow-dash"}
+                  />
+                  <circle r={3.6} fill="var(--warn)" filter="url(#packet-glow)">
+                    <animateMotion dur={scanStage === 2 ? "0.8s" : "1.8s"} repeatCount="indefinite">
+                      <mpath href="#mp-host-hid" />
+                    </animateMotion>
+                  </circle>
+                </>
+              )}
+              <g transform="translate(276, 232)">
+                <rect
+                  x={-48}
+                  y={-10}
+                  width={96}
+                  height={20}
+                  rx={10}
+                  fill="var(--glass-strong)"
+                  stroke="var(--line)"
+                  strokeWidth={0.8}
+                />
+                <text
+                  textAnchor="middle"
+                  y={3.5}
+                  fontSize={9}
+                  fontWeight={600}
+                  fill={hidStatus === "HEALTHY" ? "var(--warn)" : "var(--muted)"}
+                >
+                  USB ② HID 免驱
+                </text>
+              </g>
+
+              {/* Trace 3: ESP32 <-> MM32 Internal UART2 (IO16/17) */}
+              <path
+                d={PATH_ESP32_HID}
+                fill="none"
+                stroke={
+                  esp32Status === "HEALTHY" && hidStatus === "HEALTHY"
+                    ? "var(--accent)"
+                    : "var(--tertiary)"
+                }
+                strokeWidth={1.8}
+                strokeDasharray="4 4"
+                strokeOpacity={0.7}
+              />
+              {esp32Status === "HEALTHY" && hidStatus === "HEALTHY" && (
+                <circle r={2.8} fill="var(--accent)" filter="url(#packet-glow)">
+                  <animateMotion dur="1.4s" repeatCount="indefinite">
+                    <mpath href="#mp-esp32-hid" />
+                  </animateMotion>
+                </circle>
+              )}
+              <g transform="translate(495, 160)">
+                <rect
+                  x={-48}
+                  y={-9}
+                  width={96}
+                  height={18}
+                  rx={9}
+                  fill="var(--glass-strong)"
+                  stroke="var(--line)"
+                  strokeWidth={0.8}
+                />
+                <text textAnchor="middle" y={3} fontSize={8.5} fontFamily="ui-monospace, monospace" fill="var(--muted)">
+                  UART2 IO16/17
+                </text>
+              </g>
+
+              {/* Trace 4: MM32 -> 16-DOF Servos */}
+              <path
+                d={PATH_HID_SERVOS}
+                fill="none"
+                stroke={servoStatus === "HEALTHY" ? "var(--purple)" : "var(--tertiary)"}
+                strokeWidth={servoStatus === "HEALTHY" ? 2.6 : 1.6}
+                strokeOpacity={servoStatus === "HEALTHY" ? 0.72 : 0.35}
+              />
+              {servoStatus === "HEALTHY" && (
+                <>
+                  <path
+                    d={PATH_HID_SERVOS}
+                    fill="none"
+                    stroke="var(--purple)"
+                    strokeWidth={2.4}
+                    className="diag-flow-dash"
+                  />
+                  <circle r={3.6} fill="var(--purple)" filter="url(#packet-glow)">
+                    <animateMotion dur="1.6s" repeatCount="indefinite">
+                      <mpath href="#mp-hid-servos" />
+                    </animateMotion>
+                  </circle>
+                </>
+              )}
+              <g transform="translate(598, 194)">
+                <rect
+                  x={-44}
+                  y={-10}
+                  width={88}
+                  height={20}
+                  rx={10}
+                  fill="var(--glass-strong)"
+                  stroke="var(--line)"
+                  strokeWidth={0.8}
+                />
+                <text
+                  textAnchor="middle"
+                  y={3.5}
+                  fontSize={9}
+                  fontWeight={600}
+                  fill={servoStatus === "HEALTHY" ? "var(--purple)" : "var(--muted)"}
+                >
+                  16路 TTL 总线
+                </text>
+              </g>
+
+              {/* Trace 5: Host -> Wi-Fi Radar Hub */}
+              <path
+                d={PATH_HOST_WIFI}
+                fill="none"
+                stroke={wifiStatus === "HEALTHY" || scanStage === 3 ? "var(--accent-2)" : "var(--tertiary)"}
+                strokeWidth={wifiStatus === "HEALTHY" || scanStage === 3 ? 2.6 : 1.6}
+                strokeOpacity={wifiStatus === "HEALTHY" || scanStage === 3 ? 0.7 : 0.35}
+              />
+              {(wifiStatus === "HEALTHY" || scanStage === 3) && (
+                <>
+                  <path
+                    d={PATH_HOST_WIFI}
+                    fill="none"
+                    stroke="var(--accent-2)"
+                    strokeWidth={2.4}
+                    className={scanStage === 3 ? "diag-flow-dash-fast" : "diag-flow-dash"}
+                  />
+                  <circle r={3.6} fill="var(--accent-2)" filter="url(#packet-glow)">
+                    <animateMotion dur={scanStage === 3 ? "0.85s" : "1.9s"} repeatCount="indefinite">
+                      <mpath href="#mp-host-wifi" />
+                    </animateMotion>
+                  </circle>
+                </>
+              )}
+              <g transform="translate(274, 336)">
+                <rect
+                  x={-52}
+                  y={-10}
+                  width={104}
+                  height={20}
+                  rx={10}
+                  fill="var(--glass-strong)"
+                  stroke="var(--line)"
+                  strokeWidth={0.8}
+                />
+                <text
+                  textAnchor="middle"
+                  y={3.5}
+                  fontSize={9}
+                  fontWeight={600}
+                  fill={wifiStatus === "HEALTHY" ? "var(--accent-2)" : "var(--muted)"}
+                >
+                  TCP 9028 + UDP
+                </text>
+              </g>
+
+              {/* Dynamic Traces: Wi-Fi Hub -> Online Robots */}
+              {visibleRobots.length === 0 ? (
+                <path
+                  d="M 546 376 L 650 376"
+                  fill="none"
+                  stroke="var(--tertiary)"
+                  strokeWidth={1.5}
+                  strokeDasharray="4 4"
+                  strokeOpacity={0.5}
+                />
+              ) : (
+                visibleRobots.map((robot, idx) => {
+                  const targetY = robotAnchorY(idx, visibleRobots.length);
+                  const d = `M 546 376 C 594 376, 602 ${targetY}, 650 ${targetY}`;
+                  const mpId = `mp-wifi-robot-${idx}`;
+                  return (
+                    <g key={robot.ip}>
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke="var(--accent-2)"
+                        strokeWidth={2.2}
+                        strokeOpacity={0.68}
+                      />
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke="var(--accent-2)"
+                        strokeWidth={2}
+                        className="diag-flow-dash"
+                      />
+                      <circle r={3.2} fill="var(--accent-2)" filter="url(#packet-glow)">
+                        <animateMotion
+                          dur={`${1.4 + idx * 0.28}s`}
+                          repeatCount="indefinite"
+                        >
+                          <mpath href={`#${mpId}`} />
+                        </animateMotion>
+                      </circle>
+                    </g>
+                  );
+                })
+              )}
+
+              {/* ===== HARDWARE CHIP NODES ===== */}
+
+              {/* NODE 1: PC Host Studio */}
+              <g
+                transform="translate(26, 174)"
+                className="cursor-pointer"
+                onClick={() => selectNode("host")}
+                onMouseEnter={() => setHoveredNodeId("host")}
+                onMouseLeave={() => setHoveredNodeId(null)}
+              >
+                {isSelected("host") && (
+                  <rect
+                    x={-4}
+                    y={-4}
+                    width={204}
+                    height={124}
+                    rx={19}
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth={1.8}
+                    opacity={0.75}
+                  />
+                )}
+                <rect
+                  x={0}
+                  y={0}
+                  width={196}
+                  height={116}
+                  rx={16}
+                  fill="var(--glass-strong)"
+                  stroke={isSelected("host") || isHovered("host") ? "var(--accent)" : "var(--specular)"}
+                  strokeWidth={isSelected("host") ? 1.6 : 1}
+                />
+                {/* Top specular accent bar */}
+                <rect x={16} y={0} width={74} height={3} rx={1.5} fill="var(--accent)" />
+                {/* Right-edge physical port pins */}
+                <circle cx={196} cy={40} r={4} fill="var(--card)" stroke="var(--accent)" strokeWidth={1.8} />
+                <circle cx={196} cy={58} r={4} fill="var(--card)" stroke="var(--warn)" strokeWidth={1.8} />
+                <circle cx={196} cy={76} r={4} fill="var(--card)" stroke="var(--accent-2)" strokeWidth={1.8} />
+
+                <text x={16} y={24} fontSize={9} fontFamily="ui-monospace, monospace" fill="var(--accent)" fontWeight={700}>
+                  HOST WORKSTATION
+                </text>
+                <text x={16} y={44} fontSize={13.5} fontWeight={700} fill="var(--text)">
+                  Hiwonder Studio
+                </text>
+                <text x={16} y={62} fontSize={10} fill="var(--muted)">
+                  双 USB 控制 + 双模局域网中枢
+                </text>
+
+                {/* Port status pills inside host card */}
+                <g transform="translate(16, 76)">
+                  <rect width={52} height={22} rx={7} fill="var(--fill)" />
+                  <circle cx={10} cy={11} r={3} fill={STATUS_COLOR[esp32Status]} />
+                  <text x={17} y={14.5} fontSize={9} fontFamily="ui-monospace, monospace" fill="var(--text)">
+                    COM
+                  </text>
+
+                  <rect x={58} width={50} height={22} rx={7} fill="var(--fill)" />
+                  <circle cx={68} cy={11} r={3} fill={STATUS_COLOR[hidStatus]} />
+                  <text x={75} y={14.5} fontSize={9} fontFamily="ui-monospace, monospace" fill="var(--text)">
+                    HID
+                  </text>
+
+                  <rect x={114} width={52} height={22} rx={7} fill="var(--fill)" />
+                  <circle cx={124} cy={11} r={3} fill={STATUS_COLOR[wifiStatus]} />
+                  <text x={131} y={14.5} fontSize={9} fontFamily="ui-monospace, monospace" fill="var(--text)">
+                    LAN
+                  </text>
+                </g>
+              </g>
+
+              {/* NODE 2: ESP32 Master Board */}
+              <g
+                transform="translate(330, 44)"
+                className="cursor-pointer"
+                onClick={() => selectNode("esp32")}
+                onMouseEnter={() => setHoveredNodeId("esp32")}
+                onMouseLeave={() => setHoveredNodeId(null)}
+              >
+                {(isSelected("esp32") || scanStage === 1) && (
+                  <rect
+                    x={-4}
+                    y={-4}
+                    width={224}
+                    height={98}
+                    rx={18}
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth={1.8}
+                    opacity={0.75}
+                  />
+                )}
+                <rect
+                  x={0}
+                  y={0}
+                  width={216}
+                  height={90}
+                  rx={15}
+                  fill="var(--glass-strong)"
+                  stroke={
+                    isSelected("esp32") || isHovered("esp32")
+                      ? "var(--accent)"
+                      : STATUS_COLOR[esp32Status]
+                  }
+                  strokeWidth={isSelected("esp32") ? 1.6 : 1.1}
+                />
+                <rect x={16} y={0} width={56} height={3} rx={1.5} fill={STATUS_COLOR[esp32Status]} />
+                {/* Decorative IC pins */}
+                {[28, 44, 60].map((y) => (
+                  <rect key={`ep-${y}`} x={-3} y={y} width={3} height={7} rx={1} fill="var(--tertiary)" opacity={0.45} />
+                ))}
+                <circle cx={0} cy={44} r={4} fill="var(--card)" stroke={STATUS_COLOR[esp32Status]} strokeWidth={1.8} />
+                <circle cx={108} cy={90} r={3.5} fill="var(--card)" stroke="var(--accent)" strokeWidth={1.5} />
+
+                <text x={16} y={22} fontSize={9} fontFamily="ui-monospace, monospace" fill="var(--accent)" fontWeight={700}>
+                  USB ① · MCU
+                </text>
+                <circle cx={196} cy={19} r={4} fill={STATUS_COLOR[esp32Status]} />
+                {esp32Status === "HEALTHY" && (
+                  <circle cx={196} cy={19} r={4} fill="none" stroke="var(--accent-2)" strokeWidth={1.5} className="diag-ping" />
+                )}
+                <text x={16} y={42} fontSize={13} fontWeight={700} fill="var(--text)">
+                  ESP32 主控板
+                </text>
+                <text x={16} y={60} fontSize={10} fontFamily="ui-monospace, monospace" fill="var(--muted)">
+                  {probeResult?.replReady
+                    ? `${primaryPortName ?? "USB"} · ${probeResult.platform ?? "esp32"} · REPL OK`
+                    : ports.length > 0
+                      ? `${ports.length} 串口待握手`
+                      : "未接入 USB 串口线"}
+                </text>
+                <text x={16} y={76} fontSize={9.5} fill="var(--tertiary)">
+                  {probeResult?.replReady
+                    ? `板载脚本 ${probeResult.files.length} 个 · MicroPython`
+                    : "CH340 / CP2102 · 配网与串流"}
+                </text>
+              </g>
+
+              {/* NODE 3: MM32F103 Servo Sub-Board */}
+              <g
+                transform="translate(330, 186)"
+                className="cursor-pointer"
+                onClick={() => selectNode("hid")}
+                onMouseEnter={() => setHoveredNodeId("hid")}
+                onMouseLeave={() => setHoveredNodeId(null)}
+              >
+                {(isSelected("hid") || scanStage === 2) && (
+                  <rect
+                    x={-4}
+                    y={-4}
+                    width={224}
+                    height={98}
+                    rx={18}
+                    fill="none"
+                    stroke="var(--warn)"
+                    strokeWidth={1.8}
+                    opacity={0.75}
+                  />
+                )}
+                <rect
+                  x={0}
+                  y={0}
+                  width={216}
+                  height={90}
+                  rx={15}
+                  fill="var(--glass-strong)"
+                  stroke={
+                    isSelected("hid") || isHovered("hid")
+                      ? "var(--warn)"
+                      : STATUS_COLOR[hidStatus]
+                  }
+                  strokeWidth={isSelected("hid") ? 1.6 : 1.1}
+                />
+                <rect x={16} y={0} width={56} height={3} rx={1.5} fill={STATUS_COLOR[hidStatus]} />
+                <circle cx={0} cy={46} r={4} fill="var(--card)" stroke={STATUS_COLOR[hidStatus]} strokeWidth={1.8} />
+                <circle cx={216} cy={46} r={4} fill="var(--card)" stroke="var(--purple)" strokeWidth={1.8} />
+                <circle cx={108} cy={0} r={3.5} fill="var(--card)" stroke="var(--accent)" strokeWidth={1.5} />
+
+                <text x={16} y={22} fontSize={9} fontFamily="ui-monospace, monospace" fill="var(--warn)" fontWeight={700}>
+                  USB ② · 0x0483:0x5750
+                </text>
+                <circle cx={196} cy={19} r={4} fill={STATUS_COLOR[hidStatus]} />
+                {hidStatus === "HEALTHY" && (
+                  <circle cx={196} cy={19} r={4} fill="none" stroke="var(--accent-2)" strokeWidth={1.5} className="diag-ping" />
+                )}
+                <text x={16} y={42} fontSize={13} fontWeight={700} fill="var(--text)">
+                  MM32 舵机驱动板
+                </text>
+                <text x={16} y={60} fontSize={10} fontFamily="ui-monospace, monospace" fill="var(--muted)">
+                  {hidDevices.length > 0
+                    ? `HID 就绪 · ${hidDevices.length} 端点 · 16MB Flash`
+                    : "未接入 USB-HID 线"}
+                </text>
+                <text x={16} y={76} fontSize={9.5} fill="var(--tertiary)">
+                  动作烧录 / 手掰示教 / 零位校准
+                </text>
+              </g>
+
+              {/* NODE 4: 16-DOF Servo Actuator Matrix */}
+              <g
+                transform="translate(650, 74)"
+                className="cursor-pointer"
+                onClick={() => selectNode("servos")}
+                onMouseEnter={() => setHoveredNodeId("servos")}
+                onMouseLeave={() => setHoveredNodeId(null)}
+              >
+                {isSelected("servos") && (
+                  <rect
+                    x={-4}
+                    y={-4}
+                    width={242}
+                    height={156}
+                    rx={19}
+                    fill="none"
+                    stroke="var(--purple)"
+                    strokeWidth={1.8}
+                    opacity={0.75}
+                  />
+                )}
+                <rect
+                  x={0}
+                  y={0}
+                  width={234}
+                  height={148}
+                  rx={16}
+                  fill="var(--glass-strong)"
+                  stroke={isSelected("servos") || isHovered("servos") ? "var(--purple)" : "var(--specular)"}
+                  strokeWidth={isSelected("servos") ? 1.6 : 1.1}
+                />
+                <rect x={16} y={0} width={72} height={3} rx={1.5} fill="var(--purple)" />
+                <circle cx={0} cy={74} r={4} fill="var(--card)" stroke="var(--purple)" strokeWidth={1.8} />
+
+                <text x={16} y={22} fontSize={9} fontFamily="ui-monospace, monospace" fill="var(--purple)" fontWeight={700}>
+                  ACTUATOR MATRIX · 16-DOF
+                </text>
+                <text x={16} y={42} fontSize={13} fontWeight={700} fill="var(--text)">
+                  LX-824HV 总线舵机组
+                </text>
+                <text x={16} y={58} fontSize={9.5} fontFamily="ui-monospace, monospace" fill="var(--muted)">
+                  0..1000 → 0°–240° (0.24°/unit)
+                </text>
+
+                {/* Live 16-Servo LED Matrix (8x2) */}
+                <g transform="translate(16, 72)">
+                  {SERVO_LED_COLORS.map((col, idx) => {
+                    const colIdx = idx % 8;
+                    const rowIdx = Math.floor(idx / 8);
+                    const x = colIdx * 25.5;
+                    const y = rowIdx * 31;
+                    const activePulse = servoStatus === "HEALTHY" && (pulsePhase + idx) % 6 === 0;
+                    return (
+                      <g key={idx} transform={`translate(${x}, ${y})`}>
+                        <rect
+                          width={21}
+                          height={24}
+                          rx={6}
+                          fill="var(--fill)"
+                          stroke={servoStatus === "HEALTHY" ? col : "var(--line)"}
+                          strokeWidth={activePulse ? 1.4 : 0.7}
+                          strokeOpacity={servoStatus === "HEALTHY" ? 0.75 : 0.4}
+                        />
+                        <circle
+                          cx={10.5}
+                          cy={7}
+                          r={2.3}
+                          fill={servoStatus === "HEALTHY" ? col : "var(--tertiary)"}
+                          opacity={activePulse ? 1 : 0.7}
+                        />
+                        <text
+                          x={10.5}
+                          y={19}
+                          textAnchor="middle"
+                          fontSize={8}
+                          fontFamily="ui-monospace, monospace"
+                          fill="var(--muted)"
+                        >
+                          {idx + 1}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </g>
+              </g>
+
+              {/* NODE 5: Wi-Fi Dual-Mode Radar Hub */}
+              <g
+                transform="translate(330, 318)"
+                className="cursor-pointer"
+                onClick={() => selectNode("wifi")}
+                onMouseEnter={() => setHoveredNodeId("wifi")}
+                onMouseLeave={() => setHoveredNodeId(null)}
+              >
+                {(isSelected("wifi") || scanStage === 3) && (
+                  <rect
+                    x={-4}
+                    y={-4}
+                    width={224}
+                    height={124}
+                    rx={19}
+                    fill="none"
+                    stroke="var(--accent-2)"
+                    strokeWidth={1.8}
+                    opacity={0.75}
+                  />
+                )}
+                <rect
+                  x={0}
+                  y={0}
+                  width={216}
+                  height={116}
+                  rx={16}
+                  fill="var(--glass-strong)"
+                  stroke={
+                    isSelected("wifi") || isHovered("wifi")
+                      ? "var(--accent-2)"
+                      : STATUS_COLOR[wifiStatus]
+                  }
+                  strokeWidth={isSelected("wifi") ? 1.6 : 1.1}
+                />
+                <rect x={16} y={0} width={68} height={3} rx={1.5} fill={STATUS_COLOR[wifiStatus]} />
+                <circle cx={0} cy={58} r={4} fill="var(--card)" stroke={STATUS_COLOR[wifiStatus]} strokeWidth={1.8} />
+                <circle cx={216} cy={58} r={4} fill="var(--card)" stroke={STATUS_COLOR[wifiStatus]} strokeWidth={1.8} />
+
+                {/* Mini Animated Radar Scope inside hub */}
+                <g transform="translate(174, 58)">
+                  <circle r={26} fill="var(--fill)" stroke="var(--line)" strokeWidth={0.8} />
+                  <circle r={17} fill="none" stroke="var(--line)" strokeWidth={0.6} strokeDasharray="2 2" />
+                  <circle r={8} fill="none" stroke="var(--line)" strokeWidth={0.6} />
+                  {(scanStage === 3 || wifiStatus === "HEALTHY") && (
+                    <g className="diag-radar-spin">
+                      <path d="M 0 0 L 0 -25 A 25 25 0 0 1 21.6 -12.5 Z" fill="url(#radar-sweep)" />
+                      <line x1={0} y1={0} x2={0} y2={-25} stroke="var(--accent-2)" strokeWidth={1.2} />
+                    </g>
+                  )}
+                  <circle r={2.5} fill={STATUS_COLOR[wifiStatus]} />
+                </g>
+
+                <text x={16} y={22} fontSize={9} fontFamily="ui-monospace, monospace" fill="var(--accent-2)" fontWeight={700}>
+                  SMART LAN RADAR
+                </text>
+                <text x={16} y={42} fontSize={13} fontWeight={700} fill="var(--text)">
+                  双模群控网桥
+                </text>
+                <text x={16} y={62} fontSize={10} fontFamily="ui-monospace, monospace" fill="var(--muted)">
+                  {scannedSubnets[0] ?? "255.255.255.255"}
+                </text>
+                <text x={16} y={80} fontSize={9.5} fontFamily="ui-monospace, monospace" fill="var(--tertiary)">
+                  TCP 9028 · UDP 9027
+                </text>
+                <text x={16} y={98} fontSize={9.5} fill={wifiStatus === "HEALTHY" ? "var(--accent-2)" : "var(--tertiary)"}>
+                  {onlineRobots.length > 0
+                    ? `发现 ${onlineRobots.length} 台 · 均 ${avgRttMs ?? 0}ms`
+                    : "等待局域网响应..."}
+                </text>
+              </g>
+
+              {/* NODE 6+: Dynamic Discovered Robots */}
+              {visibleRobots.length === 0 ? (
+                <g
+                  transform="translate(650, 336)"
+                  className="cursor-pointer"
+                  onClick={() => selectNode("wifi")}
+                >
+                  <rect
+                    width={234}
+                    height={80}
+                    rx={15}
+                    fill="var(--glass-strong)"
+                    stroke="var(--tertiary)"
+                    strokeWidth={1.1}
+                    strokeDasharray="5 4"
+                    opacity={0.75}
+                  />
+                  <text x={117} y={35} textAnchor="middle" fontSize={12} fontWeight={600} fill="var(--muted)">
+                    未发现无线在线节点
+                  </text>
+                  <text x={117} y={55} textAnchor="middle" fontSize={9.5} fill="var(--tertiary)">
+                    请确认机器人开机并连接同一局域网
+                  </text>
+                </g>
+              ) : (
+                visibleRobots.map((robot, idx) => {
+                  const cy = robotAnchorY(idx, visibleRobots.length);
+                  const nodeId: NodeId = `robot:${robot.ip}`;
+                  const active = isSelected(nodeId) || isHovered(nodeId);
+                  return (
+                    <g
+                      key={robot.ip}
+                      transform={`translate(650, ${cy - 26})`}
+                      className="cursor-pointer"
+                      onClick={() => selectNode(nodeId)}
+                      onMouseEnter={() => setHoveredNodeId(nodeId)}
+                      onMouseLeave={() => setHoveredNodeId(null)}
+                    >
+                      {isSelected(nodeId) && (
+                        <rect
+                          x={-3}
+                          y={-3}
+                          width={240}
+                          height={58}
+                          rx={15}
+                          fill="none"
+                          stroke="var(--accent-2)"
+                          strokeWidth={1.6}
+                        />
+                      )}
+                      <rect
+                        width={234}
+                        height={52}
+                        rx={13}
+                        fill="var(--glass-strong)"
+                        stroke={active ? "var(--accent-2)" : "var(--specular)"}
+                        strokeWidth={active ? 1.4 : 1}
+                      />
+                      <circle cx={0} cy={26} r={3.5} fill="var(--card)" stroke="var(--accent-2)" strokeWidth={1.6} />
+
+                      {/* Online pulsing LED */}
+                      <circle cx={18} cy={19} r={3.5} fill="var(--accent-2)" />
+                      <circle cx={18} cy={19} r={3.5} fill="none" stroke="var(--accent-2)" strokeWidth={1.2} className="diag-ping" />
+
+                      <text x={28} y={23} fontSize={11.5} fontWeight={700} fill="var(--text)">
+                        {robot.deviceId ?? robot.ip}
+                      </text>
+                      <text
+                        x={220}
+                        y={22}
+                        textAnchor="end"
+                        fontSize={10.5}
+                        fontFamily="ui-monospace, monospace"
+                        fontWeight={700}
+                        fill="var(--accent-2)"
+                      >
+                        {robot.rttMs}ms
+                      </text>
+
+                      <text x={16} y={40} fontSize={9.5} fontFamily="ui-monospace, monospace" fill="var(--muted)">
+                        {robot.ip}
+                      </text>
+
+                      {/* Dual-protocol micro badges */}
+                      {robot.supportsTcp && (
+                        <g transform="translate(148, 30)">
+                          <rect width={32} height={14} rx={5} fill="var(--accent-2-soft)" />
+                          <text x={16} y={10} textAnchor="middle" fontSize={8} fontWeight={700} fill="var(--accent-2)">
+                            TCP
+                          </text>
+                        </g>
+                      )}
+                      {robot.supportsUdp && (
+                        <g transform="translate(184, 30)">
+                          <rect width={34} height={14} rx={5} fill="var(--accent-soft)" />
+                          <text x={17} y={10} textAnchor="middle" fontSize={8} fontWeight={700} fill="var(--accent)">
+                            UDP
+                          </text>
+                        </g>
+                      )}
+                    </g>
+                  );
+                })
+              )}
+
+              {extraRobotCount > 0 && (
+                <text
+                  x={767}
+                  y={458}
+                  textAnchor="middle"
+                  fontSize={10}
+                  fontFamily="ui-monospace, monospace"
+                  fill="var(--accent-2)"
+                >
+                  + 另外 {extraRobotCount} 台在线设备（点击 Wi-Fi 节点查看全部）
+                </text>
+              )}
+            </svg>
+          </div>
+
+          {/* Bottom Live Signal Meters Strip inside Topology Stage */}
+          <div className="shrink-0 px-3 pb-2.5 pt-1 grid grid-cols-2 md:grid-cols-4 gap-2 border-t border-[var(--line)] bg-[var(--glass)]">
+            {[
+              {
+                label: "USB① 串口 REPL",
+                value: probeResult?.replReady ? primaryPortName ?? "READY" : "IDLE",
+                active: esp32Status === "HEALTHY",
+                color: "var(--accent)",
+                seed: 1,
+              },
+              {
+                label: "USB② MM32 HID",
+                value: hidDevices.length > 0 ? "0483:5750" : "IDLE",
+                active: hidStatus === "HEALTHY",
+                color: "var(--warn)",
+                seed: 3,
+              },
+              {
+                label: "16-DOF 舵机总线",
+                value: servoStatus === "HEALTHY" ? "16/16 CH" : "STANDBY",
+                active: servoStatus === "HEALTHY",
+                color: "var(--purple)",
+                seed: 5,
+              },
+              {
+                label: "LAN 双模延迟",
+                value: avgRttMs !== null ? `${avgRttMs} ms` : "—",
+                active: wifiStatus === "HEALTHY",
+                color: "var(--accent-2)",
+                seed: 7,
+              },
+            ].map((meter) => (
+              <div
+                key={meter.label}
+                className="flex items-center justify-between gap-2 rounded-[10px] bg-[var(--fill)] px-2.5 py-1.5"
+              >
+                <div className="min-w-0">
+                  <div className="text-[9.5px] text-[var(--tertiary)] truncate">{meter.label}</div>
+                  <div
+                    className="font-mono text-[11px] font-semibold truncate"
+                    style={{ color: meter.active ? meter.color : "var(--muted)" }}
+                  >
+                    {meter.value}
+                  </div>
+                </div>
+                {/* Mini Live Waveform Bars */}
+                <div className="flex items-end gap-[2px] h-5 shrink-0">
+                  {activityBars(meter.active, meter.seed).map((h, i) => (
+                    <span
+                      key={i}
+                      className="w-[2.5px] rounded-full transition-all duration-500"
+                      style={{
+                        height: `${h}%`,
+                        background: meter.active ? meter.color : "var(--tertiary)",
+                        opacity: meter.active ? 0.85 : 0.25,
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 
-        {/* Right Inspection & Log Panel (4 cols) */}
-        <div className="col-span-12 lg:col-span-4 flex flex-col gap-3 min-h-0">
-          {/* Node Detail Card */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 flex flex-col justify-between shrink-0">
-            <div className="text-xs font-semibold text-sky-400 flex items-center justify-between mb-2">
-              <span className="flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5" /> 节点诊断视窗
-              </span>
-              <span className="text-[10px] text-slate-500 font-mono">
-                {selectedNodeId ? `NODE: ${selectedNodeId}` : "点击拓扑节点查看"}
-              </span>
-            </div>
+        {/* Right: Floating Glass Telemetry Inspector Drawer */}
+        <div className="ios-glass rounded-[20px] w-[312px] shrink-0 p-3.5 flex flex-col gap-3 overflow-y-auto">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--line)]">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text)]">
+              <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />
+              节点深度遥测
+            </span>
+            <span className="rounded-full bg-[var(--fill)] px-2 py-0.5 font-mono text-[10px] text-[var(--muted)]">
+              {selectedNodeLabel}
+            </span>
+          </div>
 
-            {selectedNodeId === "host" ? (
-              <div className="space-y-2 text-xs">
-                <div className="text-slate-200 font-medium flex items-center gap-1.5 text-sky-400">
-                  <Activity className="w-3.5 h-3.5" /> PC 宿主机通信中枢
+          {/* HOST OVERVIEW */}
+          {selectedNodeId === "host" && (
+            <div className="space-y-3">
+              <div className="ios-card p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text)]">
+                    <ShieldCheck className="h-4 w-4 text-[var(--accent)]" /> 双线硬件接线规范
+                  </span>
                 </div>
-                <div className="p-2.5 rounded bg-slate-950 font-mono text-[11px] text-slate-300 space-y-1.5 border border-slate-800">
-                  <div className="text-sky-300 font-bold">★ 物理接线规范（共 2 根独立 USB 线）：</div>
-                  <div><span className="text-emerald-400">线 ① 串口线：</span>PC USB ➔ ESP32 主控板（MicroPython / 配网 / 代码写入）</div>
-                  <div><span className="text-amber-400">线 ② HID 线：</span>PC USB ➔ MM32 舵机驱动板（Flash 固化烧录 / 手掰示教 / 零位校准）</div>
-                  <div className="text-slate-400 text-[10px] pt-1 border-t border-slate-800/80">机体内部板间互联：ESP32 与 MM32 经由 UART2 (IO16/17) 内部串口通信。</div>
+                <div className="space-y-1.5 text-[11px] leading-relaxed text-[var(--muted)]">
+                  <div className="rounded-[10px] bg-[var(--input-bg)] p-2">
+                    <span className="font-semibold text-[var(--accent)]">USB ① 虚拟串口：</span>
+                    直连 ESP32 主控板（CH340/CP2102），负责 MicroPython REPL、配网与有线实时串流。
+                  </div>
+                  <div className="rounded-[10px] bg-[var(--input-bg)] p-2">
+                    <span className="font-semibold text-[var(--warn)]">USB ② 免驱 HID：</span>
+                    直连 MM32F103 小板（0x0483:0x5750），负责 16MB Flash 烧录、手掰示教与零位校准。
+                  </div>
+                  <div className="rounded-[10px] bg-[var(--input-bg)] p-2">
+                    <span className="font-semibold text-[var(--accent-2)]">Wi-Fi 双模群控：</span>
+                    自动识别本机 /24 网段，并行探测 TCP 9028 实时姿态 + UDP 9027/9025 广播。
+                  </div>
                 </div>
               </div>
-            ) : selectedNodeId === "esp32" ? (
-              <div className="space-y-2 text-xs">
-                <div className="text-slate-200 font-medium">ESP32 串口主控链路 (独立线 ①)</div>
-                <div className="text-slate-400 text-[11px]">
-                  检测到端口: {ports.map((p) => p.portName).join(", ") || "无"}
+
+              <div className="ios-card p-3 space-y-2">
+                <div className="text-[11px] font-semibold text-[var(--text)]">快捷跳转工作区</div>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab("actions")}
+                    className="ios-btn w-full justify-between"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Zap className="h-3.5 w-3.5 text-[var(--purple)]" /> 动作与 3D 物理仿真
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab("fleet")}
+                    className="ios-btn w-full justify-between"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Radio className="h-3.5 w-3.5 text-[var(--accent-2)]" /> 多机群控与节目编排
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab("esp32")}
+                    className="ios-btn w-full justify-between"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Cpu className="h-3.5 w-3.5 text-[var(--accent)]" /> ESP32 配网与脚本管理
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  </button>
                 </div>
-                {probeResult && (
-                  <div className="p-2 rounded bg-slate-950 font-mono text-[11px] text-slate-300 space-y-0.5">
-                    <div>Platform: {probeResult.platform}</div>
-                    <div>UID: {probeResult.uniqueIdHex}</div>
-                    <div>Files: {probeResult.files.join(", ")}</div>
+              </div>
+            </div>
+          )}
+
+          {/* ESP32 INSPECTOR */}
+          {selectedNodeId === "esp32" && (
+            <div className="space-y-3">
+              <div className="ios-card p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text)]">
+                    <Cpu className="h-4 w-4 text-[var(--accent)]" /> ESP32 串口链路
+                  </span>
+                  <StatusPill status={esp32Status} compact />
+                </div>
+
+                <div className="space-y-1.5 rounded-[10px] bg-[var(--input-bg)] p-2.5 font-mono text-[11px]">
+                  <div className="flex justify-between">
+                    <span className="text-[var(--tertiary)]">PORT</span>
+                    <span className="text-[var(--text)]">{primaryPortName ?? "未检出"}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--tertiary)]">PLATFORM</span>
+                    <span className="text-[var(--text)]">{probeResult?.platform ?? "—"}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--tertiary)]">CHIP UID</span>
+                    <span className="text-[var(--text)] truncate max-w-[140px]">
+                      {probeResult?.uniqueIdHex ?? "—"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--tertiary)]">REPL</span>
+                    <span style={{ color: probeResult?.replReady ? "var(--accent-2)" : "var(--muted)" }}>
+                      {probeResult?.replReady ? "READY (115200)" : "NO RESPONSE"}
+                    </span>
+                  </div>
+                </div>
+
+                {probeResult && probeResult.files.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-medium text-[var(--muted)]">
+                      板载文件 ({probeResult.files.length})
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {probeResult.files.map((f) => (
+                        <span
+                          key={f}
+                          className="rounded-md bg-[var(--fill)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text)]"
+                        >
+                          {f}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 )}
-                <button
-                  onClick={() => onNavigateTab("esp32")}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium transition cursor-pointer"
-                >
-                  <span>直达 ESP32 配网写入面板</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : selectedNodeId === "hid" ? (
-              <div className="space-y-2 text-xs">
-                <div className="text-slate-200 font-medium">底层舵机控制小板 (USB-HID 独立线 ②)</div>
-                <div className="text-slate-400 text-[11px]">
-                  匹配设备数: {hidDevices.length} (VID 0x0483 舵机板)
+
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={running}
+                    onClick={() => void runSingleProbe("esp32")}
+                    className="ios-btn justify-center"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${scanStage === 1 ? "animate-spin" : ""}`} />
+                    单路重测
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab("esp32")}
+                    className="ios-btn ios-btn-primary justify-center"
+                  >
+                    前往配网 <ArrowRight className="h-3 w-3" />
+                  </button>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* MM32 HID INSPECTOR */}
+          {selectedNodeId === "hid" && (
+            <div className="space-y-3">
+              <div className="ios-card p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text)]">
+                    <Usb className="h-4 w-4 text-[var(--warn)]" /> MM32F103 USB-HID
+                  </span>
+                  <StatusPill status={hidStatus} compact />
+                </div>
+
+                <div className="space-y-1.5 rounded-[10px] bg-[var(--input-bg)] p-2.5 font-mono text-[11px]">
+                  <div className="flex justify-between">
+                    <span className="text-[var(--tertiary)]">TARGET VID:PID</span>
+                    <span className="text-[var(--warn)]">0x0483:0x5750</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--tertiary)]">USAGE PAGE</span>
+                    <span className="text-[var(--text)]">0x008C / 0x0001</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--tertiary)]">ENDPOINTS</span>
+                    <span className="text-[var(--text)]">{hidDevices.length} 个</span>
+                  </div>
+                </div>
+
+                {hidDevices.length > 0 && (
+                  <div className="space-y-1">
+                    {hidDevices.map((h, i) => (
+                      <div
+                        key={i}
+                        className="rounded-[10px] bg-[var(--fill)] px-2.5 py-1.5 text-[10px] leading-snug"
+                      >
+                        <div className="font-semibold text-[var(--text)] truncate">
+                          {h.productName || "Hiwonder HID"}
+                        </div>
+                        <div className="font-mono text-[var(--tertiary)] truncate">{h.path}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-1">
+                  {["16MB Flash 烧录", "手掰示教 CMD20", "零位校准 CMD22"].map((cap) => (
+                    <span
+                      key={cap}
+                      className="rounded-full px-2 py-0.5 text-[10px]"
+                      style={{ background: "var(--warn-soft)", color: "var(--warn)" }}
+                    >
+                      {cap}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={running}
+                    onClick={() => void runSingleProbe("hid")}
+                    className="ios-btn justify-center"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${scanStage === 2 ? "animate-spin" : ""}`} />
+                    单路重测
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab("actions")}
+                    className="ios-btn ios-btn-warn justify-center"
+                  >
+                    前往动作台 <ArrowRight className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 16-DOF SERVO MATRIX INSPECTOR */}
+          {selectedNodeId === "servos" && (
+            <div className="space-y-3">
+              <div className="ios-card p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text)]">
+                    <Zap className="h-4 w-4 text-[var(--purple)]" /> 16 路高压串行舵机
+                  </span>
+                  <StatusPill status={servoStatus} compact />
+                </div>
+
+                <div className="space-y-1.5 rounded-[10px] bg-[var(--input-bg)] p-2.5 font-mono text-[11px]">
+                  <div className="flex justify-between">
+                    <span className="text-[var(--tertiary)]">MODEL</span>
+                    <span className="text-[var(--text)]">LX-824HV / LX-16A</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--tertiary)]">STROKE</span>
+                    <span className="text-[var(--purple)]">0–240° (0.24°/unit)</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--tertiary)]">LEG CHAIN</span>
+                    <span className="text-[var(--text)]">5-DOF · ID1/9 踝侧摆</span>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  {SERVO_LED_GROUPS.map((g) => (
+                    <div
+                      key={g.label}
+                      className="flex items-center justify-between rounded-[10px] bg-[var(--fill)] px-2.5 py-1.5 text-[11px]"
+                    >
+                      <span className="flex items-center gap-1.5 font-medium text-[var(--text)]">
+                        <span className="h-2 w-2 rounded-full" style={{ background: g.color }} />
+                        {g.label}
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--muted)]">{g.range}</span>
+                    </div>
+                  ))}
+                </div>
+
                 <button
+                  type="button"
                   onClick={() => onNavigateTab("actions")}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium transition cursor-pointer"
+                  className="ios-btn ios-btn-primary w-full justify-center"
                 >
-                  <span>直达动作工作室 (Flash 烧录 / 手掰示教)</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  前往 3D 物理与关节调试 <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
-            ) : selectedNodeId === "servos" ? (
-              <div className="space-y-2 text-xs">
-                <div className="text-slate-200 font-medium flex items-center gap-1.5 text-cyan-400">
-                  <Zap className="w-3.5 h-3.5" /> 16 路高压串行总线伺服舵机组
+            </div>
+          )}
+
+          {/* WIFI HUB OR SELECTED ROBOT INSPECTOR */}
+          {(selectedNodeId === "wifi" || selectedNodeId.startsWith("robot:")) && (
+            <div className="space-y-3">
+              <div className="ios-card p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text)]">
+                    <Wifi className="h-4 w-4 text-[var(--accent-2)]" />
+                    {selectedRobot ? selectedRobot.deviceId ?? selectedRobot.ip : "双模局域网机群"}
+                  </span>
+                  <StatusPill status={wifiStatus} compact />
                 </div>
-                <div className="p-2 rounded bg-slate-950 font-mono text-[11px] text-slate-300 space-y-1">
-                  <div>型号：幻尔 LX-824HV 串行总线舵机</div>
-                  <div>总线协议：单线半双工 TTL 异步串行</div>
-                  <div>特性：实时位置采样、防堵转保护、零位偏差校准</div>
+
+                {scannedSubnets.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {scannedSubnets.map((sub) => (
+                      <span
+                        key={sub}
+                        className="rounded-full px-2 py-0.5 font-mono text-[10px]"
+                        style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+                      >
+                        {sub}
+                      </span>
+                    ))}
+                    {smartScan && (
+                      <span className="rounded-full bg-[var(--fill)] px-2 py-0.5 font-mono text-[10px] text-[var(--muted)]">
+                        {(smartScan.elapsedMs / 1000).toFixed(1)}s
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-1.5 max-h-[210px] overflow-y-auto pr-0.5">
+                  {onlineRobots.length === 0 ? (
+                    <div className="rounded-[10px] bg-[var(--input-bg)] p-3 text-center text-[11px] text-[var(--tertiary)]">
+                      暂未发现局域网在线节点
+                    </div>
+                  ) : (
+                    onlineRobots.map((r) => {
+                      const focused = selectedRobot?.ip === r.ip;
+                      const inRoster = roster.some(
+                        (item) =>
+                          item.ip === r.ip ||
+                          (r.mac && item.esp32Id?.toUpperCase() === r.mac.toUpperCase())
+                      );
+                      return (
+                        <div
+                          key={r.ip}
+                          onClick={() => selectNode(`robot:${r.ip}`)}
+                          className="cursor-pointer rounded-[10px] bg-[var(--input-bg)] p-2 space-y-1 border transition-colors"
+                          style={{
+                            borderColor: focused ? "var(--accent-2)" : "transparent",
+                          }}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="font-mono text-[11px] font-semibold text-[var(--text)] truncate">
+                              {r.deviceId ?? r.ip}
+                            </span>
+                            <span className="font-mono text-[10px] font-bold text-[var(--accent-2)]">
+                              {r.rttMs}ms
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-1 text-[10px] text-[var(--muted)]">
+                            <span className="font-mono truncate">
+                              {r.ip}
+                              {r.mac ? ` · ${r.mac.replace(/:/g, "").slice(-4)}` : ""}
+                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {r.supportsTcp && (
+                                <span
+                                  className="rounded px-1 text-[9px] font-bold"
+                                  style={{ background: "var(--accent-2-soft)", color: "var(--accent-2)" }}
+                                >
+                                  TCP
+                                </span>
+                              )}
+                              {r.supportsUdp && (
+                                <span
+                                  className="rounded px-1 text-[9px] font-bold"
+                                  style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+                                >
+                                  UDP
+                                </span>
+                              )}
+                              {inRoster && (
+                                <CheckCircle2 className="h-3 w-3 text-[var(--accent-2)]" />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
-                <button
-                  onClick={() => onNavigateTab("actions")}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition cursor-pointer"
-                >
-                  <span>打开动作工作室 16 舵机控制面板</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={running}
+                    onClick={() => void runSingleProbe("wifi")}
+                    className="ios-btn justify-center"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${scanStage === 3 ? "animate-spin" : ""}`} />
+                    重扫局域网
+                  </button>
+                  {onlineRobots.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleImportNewRobots()}
+                      className="ios-btn ios-btn-success justify-center"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> 一键入库
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab("fleet")}
+                      className="ios-btn justify-center"
+                    >
+                      前往群控 <ArrowRight className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+                {onlineRobots.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab("fleet")}
+                    className="ios-btn w-full justify-center"
+                  >
+                    前往多机群控台 <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
-            ) : selectedNodeId?.startsWith("robot") || selectedNodeId === "wifi" ? (
-              <div className="space-y-2 text-xs">
-                <div className="text-slate-200 font-medium">UDP 群控与在线机群</div>
-                <div className="text-slate-400 text-[11px]">
-                  局域网已发现 {onlineRobots.length} 台机器人正在响应心跳
+            </div>
+          )}
+
+          {/* Compact System Summary Footer inside Drawer */}
+          <div className="mt-auto rounded-[12px] bg-[var(--fill)] px-3 py-2 flex items-center justify-between text-[10px] text-[var(--muted)]">
+            <span className="flex items-center gap-1.5">
+              <HardDrive className="h-3 w-3 text-[var(--accent)]" />
+              群控台账已登记
+            </span>
+            <span className="font-mono font-semibold text-[var(--text)]">{roster.length} 台</span>
+          </div>
+        </div>
+      </div>
+
+      {/* ===== Bottom Collapsible Diagnostic Console Strip ===== */}
+      <div className="ios-glass rounded-[16px] px-3.5 py-2 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Terminal className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+            <span className="shrink-0 text-xs font-semibold text-[var(--text)]">探针终端</span>
+            <span className="shrink-0 rounded-full bg-[var(--fill)] px-2 py-0.5 font-mono text-[10px] text-[var(--muted)]">
+              {diagLogs.length}
+            </span>
+            {running ? (
+              <div className="flex items-center gap-2 min-w-0 flex-1 max-w-[360px]">
+                <div className="h-1.5 flex-1 rounded-full bg-[var(--fill)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${Math.max(18, scanStage * 33)}%`,
+                      background: "var(--accent)",
+                    }}
+                  />
                 </div>
-                <button
-                  onClick={() => onNavigateTab("tcp")}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition cursor-pointer"
-                >
-                  <span>直达群控调度中心</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                <span className="font-mono text-[10px] text-[var(--accent)] shrink-0">
+                  STAGE {scanStage}/3
+                </span>
               </div>
             ) : (
-              <div className="text-xs text-slate-500 py-3 text-center">
-                点击左侧拓扑图中的任意硬件或机器人节点，即可呼出详细诊断与跳转通道。
-              </div>
+              !logsExpanded &&
+              diagLogs.length > 0 && (
+                <span
+                  className={`min-w-0 truncate font-mono text-[11px] ${logTone(
+                    diagLogs[diagLogs.length - 1]
+                  )}`}
+                >
+                  {diagLogs[diagLogs.length - 1]}
+                </span>
+              )
             )}
           </div>
 
-          {/* Diagnostic Log Console */}
-          <div className="flex-1 min-h-0 rounded-xl border border-slate-800 bg-slate-900/70 p-3 flex flex-col gap-2">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
-              <span className="flex items-center gap-1.5">
-                <Terminal className="w-3.5 h-3.5 text-sky-400" /> 探针终端日志
-              </span>
-              <span className="text-[10px] font-mono text-slate-500">
-                {diagLogs.length} 条记录
-              </span>
-            </div>
-            <div className="flex-1 overflow-y-auto rounded-lg bg-slate-950 border border-slate-800/80 p-2.5 font-mono text-[11px] space-y-1 text-slate-300 select-text">
-              {diagLogs.length === 0 ? (
-                <div className="text-slate-600">准备就绪...</div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {diagLogs.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleCopyLogs()}
+                className="ios-btn px-2 py-1 text-[11px]"
+                title="复制全部自检日志"
+              >
+                <Copy className="h-3 w-3" />
+                {copiedLogs ? "已复制" : "复制"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setLogsExpanded((v) => !v)}
+              className="ios-btn px-2.5 py-1 text-[11px]"
+            >
+              {logsExpanded ? (
+                <>
+                  收起 <ChevronDown className="h-3.5 w-3.5" />
+                </>
               ) : (
-                diagLogs.map((l, i) => (
-                  <div
-                    key={i}
-                    className={
-                      l.includes("[ESP32 正常]") || l.includes("[USB-HID 正常]") || l.includes("[群控网络 正常]")
-                        ? "text-emerald-300"
-                        : l.includes("错误") || l.includes("异常")
-                        ? "text-rose-300"
-                        : l.includes("离线")
-                        ? "text-amber-300"
-                        : "text-slate-400"
-                    }
-                  >
-                    {l}
-                  </div>
-                ))
+                <>
+                  展开日志 <ChevronUp className="h-3.5 w-3.5" />
+                </>
               )}
-            </div>
+            </button>
           </div>
         </div>
+
+        {logsExpanded && (
+          <div
+            ref={logsScrollRef}
+            className="mt-2 max-h-32 overflow-y-auto rounded-[12px] bg-[var(--input-bg)] p-2.5 font-mono text-[11px] leading-relaxed space-y-0.5 select-text"
+          >
+            {diagLogs.length === 0 ? (
+              <div className="text-[var(--tertiary)]">暂无探针日志...</div>
+            ) : (
+              diagLogs.map((line, idx) => (
+                <div key={idx} className={logTone(line)}>
+                  {line}
+                </div>
+              ))
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

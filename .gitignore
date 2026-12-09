@@ -29,3 +29,9 @@ Thumbs.db
 *.log
 tmp-*
 simulator-screenshot.png
+
+# Framework / coverage / backup artifacts
+.next/
+out/
+coverage/
+*.bak_*

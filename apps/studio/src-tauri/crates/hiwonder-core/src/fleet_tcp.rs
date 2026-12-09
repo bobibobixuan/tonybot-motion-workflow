@@ -1,12 +1,16 @@
 use crate::error::{CoreError, Result};
+use crate::fleet_udp;
 use crate::models::{
+    DeviceRosterItem, DiscoveredDevice, RobotModel, SmartScanReport, SmartScannedDevice,
     TcpActionReport, TcpCueProgram, TcpDiscoveredDevice, TcpDispatchResult, TcpRunReport,
     TcpStepLog,
 };
+use crate::scheduler::{resolve_exact_cue_robots, validate_exact_cue_step};
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
-use std::net::{TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -66,51 +70,221 @@ fn connect(ip: &str) -> Result<(TcpStream, String)> {
     Ok((sock, mac))
 }
 
-/// Broadcast the original discovery probe and collect robot MAC/IP pairs.
-pub fn discover(timeout_ms: u64, hints: &[String]) -> Result<Vec<TcpDiscoveredDevice>> {
-    let sock = UdpSocket::bind("0.0.0.0:0")?;
-    sock.set_broadcast(true)?;
-    sock.set_read_timeout(Some(Duration::from_millis(150)))?;
-    sock.send_to(b"CMD|0|$", "255.255.255.255:9027")?;
-    // Limited broadcast is often dropped on Windows. Sweep the /24 subnets of
-    // the IPs already in the roster by unicast; that also finds robots whose
-    // DHCP address changed.
-    for hint in hints {
-        if let Ok(std::net::IpAddr::V4(v4)) = hint.parse::<std::net::IpAddr>() {
-            let o = v4.octets();
-            for i in 1u8..255 {
-                let target = format!("{}.{}.{}.{}", o[0], o[1], o[2], i);
-                let _ = sock.send_to(b"CMD|0|$", (target.as_str(), 9027));
-            }
+fn probe_tcp_fast(ip: Ipv4Addr, connect_timeout_ms: u64) -> Option<(String, u64)> {
+    let t0 = Instant::now();
+    let mut sock = TcpStream::connect_timeout(
+        &SocketAddr::from((ip, TCP_PORT)),
+        Duration::from_millis(connect_timeout_ms),
+    )
+    .ok()?;
+    let _ = sock.set_read_timeout(Some(Duration::from_millis(450)));
+    let _ = sock.set_write_timeout(Some(Duration::from_millis(450)));
+    let mut hello = vec![b'H', b'I'];
+    hello.resize(40, 0);
+    sock.write_all(&hello).ok()?;
+    let reply = recv_exact(&mut sock, 8).ok()?;
+    if &reply[..2] != b"ID" {
+        return None;
+    }
+    let mac = reply[2..].iter().map(|b| format!("{:02X}", b)).collect();
+    Some((mac, t0.elapsed().as_millis() as u64))
+}
+
+fn discover_with_rtt(timeout_ms: u64, hints: &[String]) -> Result<Vec<(TcpDiscoveredDevice, u64)>> {
+    let subnets = fleet_udp::detect_local_subnets(hints);
+    let results: Mutex<BTreeMap<String, (String, u64)>> = Mutex::new(BTreeMap::new());
+
+    // Build candidate IPv4 host list from detected subnets (excluding .0 and .255)
+    let mut hosts: Vec<Ipv4Addr> = Vec::with_capacity(subnets.len() * 254);
+    for p in &subnets {
+        for host in 1u8..255 {
+            hosts.push(Ipv4Addr::new(p[0], p[1], p[2], host));
         }
     }
-    let deadline = Instant::now() + Duration::from_millis(timeout_ms.max(500));
-    let mut found: Vec<TcpDiscoveredDevice> = Vec::new();
-    let mut buf = [0u8; 256];
-    while Instant::now() < deadline {
-        match sock.recv_from(&mut buf) {
-            Ok((len, src)) => {
-                let raw = String::from_utf8_lossy(&buf[..len]);
-                let body = raw.split("|END").next().unwrap_or("");
-                if let Some(mac) = body.strip_prefix("GROUP|Tonybot") {
-                    if !mac.is_empty() {
-                        let ip = src.ip().to_string();
-                        if !found.iter().any(|d| d.ip == ip) {
-                            found.push(TcpDiscoveredDevice {
-                                mac: mac.to_string(),
-                                ip,
-                            });
+
+    let connect_ms = (timeout_ms / 10).clamp(160, 260);
+    let cursor = AtomicUsize::new(0);
+    let hosts_ref = &hosts;
+    let results_ref = &results;
+    let subnets_ref = &subnets;
+    let cursor_ref = &cursor;
+
+    thread::scope(|scope| {
+        // Worker A: UDP quick probe on ephemeral port (catches GROUP|Tonybot<MAC> replies)
+        scope.spawn(move || {
+            if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+                let _ = sock.set_broadcast(true);
+                let _ = sock.set_read_timeout(Some(Duration::from_millis(120)));
+                let probe_start = Instant::now();
+                let _ = sock.send_to(b"CMD|0|$", "255.255.255.255:9027");
+                for p in subnets_ref {
+                    let bcast = SocketAddr::from((Ipv4Addr::new(p[0], p[1], p[2], 255), 9027));
+                    let _ = sock.send_to(b"CMD|0|$", bcast);
+                    for host in 1u8..255 {
+                        let dst = SocketAddr::from((Ipv4Addr::new(p[0], p[1], p[2], host), 9027));
+                        let _ = sock.send_to(b"CMD|0|$", dst);
+                    }
+                }
+                let deadline = Instant::now() + Duration::from_millis(timeout_ms.clamp(600, 3000));
+                let mut buf = [0u8; 256];
+                while Instant::now() < deadline {
+                    if let Ok((len, src)) = sock.recv_from(&mut buf) {
+                        let raw = String::from_utf8_lossy(&buf[..len]);
+                        let body = raw.split("|END").next().unwrap_or("");
+                        if let Some(mac) = body.strip_prefix("GROUP|Tonybot") {
+                            if !mac.is_empty() {
+                                let rtt = probe_start.elapsed().as_millis() as u64;
+                                if let Ok(mut guard) = results_ref.lock() {
+                                    guard
+                                        .entry(src.ip().to_string())
+                                        .or_insert_with(|| (mac.to_string(), rtt.max(1)));
+                                }
+                            }
                         }
                     }
                 }
             }
-            Err(_) => {
-                let _ = sock.send_to(b"CMD|0|$", "255.255.255.255:9027");
-            }
+        });
+
+        // Workers B: Direct parallel TCP 9028 handshake sweep across detected /24 subnets
+        let worker_count = 48usize.min(hosts_ref.len().max(1));
+        for _ in 0..worker_count {
+            scope.spawn(move || loop {
+                let idx = cursor_ref.fetch_add(1, Ordering::Relaxed);
+                if idx >= hosts_ref.len() {
+                    break;
+                }
+                let ip = hosts_ref[idx];
+                if let Some((mac, rtt)) = probe_tcp_fast(ip, connect_ms) {
+                    if let Ok(mut guard) = results_ref.lock() {
+                        guard.insert(ip.to_string(), (mac, rtt.max(1)));
+                    }
+                }
+            });
+        }
+    });
+
+    let found = results
+        .into_inner()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(ip, (mac, rtt))| (TcpDiscoveredDevice { mac, ip }, rtt))
+        .collect();
+    Ok(found)
+}
+
+/// Discover online Tonybot TCP 9028 devices using:
+/// 1) Auto-detected local LAN /24 subnets + roster/user hints (works even with empty roster);
+/// 2) Parallel direct TCP 9028 handshake sweep (works even when Windows drops UDP broadcast);
+/// 3) UDP 9027 broadcast + subnet-directed unicast discovery in parallel.
+pub fn discover(timeout_ms: u64, hints: &[String]) -> Result<Vec<TcpDiscoveredDevice>> {
+    Ok(discover_with_rtt(timeout_ms, hints)?
+        .into_iter()
+        .map(|(dev, _)| dev)
+        .collect())
+}
+
+pub fn merge_smart_scan_results(
+    tcp_devices: Vec<(TcpDiscoveredDevice, u64)>,
+    udp_devices: Vec<DiscoveredDevice>,
+) -> Vec<SmartScannedDevice> {
+    let mut merged: BTreeMap<String, SmartScannedDevice> = BTreeMap::new();
+
+    for d in udp_devices {
+        let subnet = fleet_udp::parse_subnet_prefix(&d.ip)
+            .map(fleet_udp::format_subnet_cidr)
+            .unwrap_or_default();
+        merged.insert(
+            d.ip.clone(),
+            SmartScannedDevice {
+                ip: d.ip,
+                mac: None,
+                device_id: Some(d.id),
+                model: d.model,
+                supports_tcp: false,
+                supports_udp: true,
+                rtt_ms: d.rtt_ms,
+                subnet,
+            },
+        );
+    }
+
+    for (d, tcp_rtt_ms) in tcp_devices {
+        let subnet = fleet_udp::parse_subnet_prefix(&d.ip)
+            .map(fleet_udp::format_subnet_cidr)
+            .unwrap_or_default();
+        merged
+            .entry(d.ip.clone())
+            .and_modify(|existing| {
+                existing.mac = Some(d.mac.clone());
+                existing.supports_tcp = true;
+                if existing.rtt_ms == 0 && tcp_rtt_ms > 0 {
+                    existing.rtt_ms = tcp_rtt_ms;
+                }
+                if existing.model.is_none() {
+                    existing.model = Some(RobotModel::Tonybot);
+                }
+            })
+            .or_insert_with(|| SmartScannedDevice {
+                ip: d.ip,
+                mac: Some(d.mac),
+                device_id: None,
+                model: Some(RobotModel::Tonybot),
+                supports_tcp: true,
+                supports_udp: false,
+                rtt_ms: tcp_rtt_ms,
+                subnet,
+            });
+    }
+
+    merged.into_values().collect()
+}
+
+/// Unified smart scanner: probes BOTH UDP 9027/9025 AND TCP 9028 across all detected
+/// local LAN subnets + user hints in parallel, merging protocol capabilities per IP.
+pub fn smart_scan(
+    timeout_ms: u64,
+    hints: &[String],
+    broadcast_ip: Option<&str>,
+) -> SmartScanReport {
+    let start = Instant::now();
+    let mut all_hints = hints.to_vec();
+    if let Some(b) = broadcast_ip {
+        if !b.trim().is_empty() && b.trim() != "255.255.255.255" {
+            all_hints.push(b.trim().to_string());
         }
     }
-    found.sort_by(|a, b| a.ip.cmp(&b.ip));
-    Ok(found)
+    let scanned_subnets = fleet_udp::detect_local_subnets(&all_hints)
+        .into_iter()
+        .map(fleet_udp::format_subnet_cidr)
+        .collect();
+
+    let mut tcp_res: Vec<(TcpDiscoveredDevice, u64)> = Vec::new();
+    let mut udp_res: Vec<DiscoveredDevice> = Vec::new();
+    let mut udp_error: Option<String> = None;
+
+    thread::scope(|scope| {
+        let h_tcp = scope.spawn(|| discover_with_rtt(timeout_ms, &all_hints).unwrap_or_default());
+        let h_udp =
+            scope.spawn(|| fleet_udp::scan_robots_with_hints(timeout_ms, broadcast_ip, &all_hints));
+        if let Ok(list) = h_tcp.join() {
+            tcp_res = list;
+        }
+        if let Ok(res) = h_udp.join() {
+            match res {
+                Ok(list) => udp_res = list,
+                Err(e) => udp_error = Some(e.to_string()),
+            }
+        }
+    });
+
+    let devices = merge_smart_scan_results(tcp_res, udp_res);
+    SmartScanReport {
+        devices,
+        scanned_subnets,
+        elapsed_ms: start.elapsed().as_millis() as u64,
+        udp_error,
+    }
 }
 
 /// Handshake only; returns the 12-hex-char MAC.
@@ -279,7 +453,9 @@ pub fn run_action_group(
     repeat: u16,
     seq: u32,
 ) -> Vec<TcpDispatchResult> {
-    dispatch_raw(targets, move |_| build_action_frame(seq, group, repeat, false))
+    dispatch_raw(targets, move |_| {
+        build_action_frame(seq, group, repeat, false)
+    })
 }
 
 pub fn stop_action_group(targets: &[(String, String)], seq: u32) -> Vec<TcpDispatchResult> {
@@ -385,16 +561,62 @@ pub fn play_tcp_cue(
     roster: &[(String, String, String)],
     abort: &Arc<AtomicBool>,
 ) -> Result<TcpRunReport> {
+    play_tcp_cue_with_targets(program, roster, &[], abort)
+}
+
+pub fn play_tcp_cue_with_targets(
+    program: &TcpCueProgram,
+    roster: &[(String, String, String)],
+    formation_roster: &[DeviceRosterItem],
+    abort: &Arc<AtomicBool>,
+) -> Result<TcpRunReport> {
     let mut steps = program.steps.clone();
     steps.sort_by_key(|s| s.offset_ms);
+    let exact_plan = steps.iter().any(|step| step.target_uids.is_some());
+    let mut all = resolve_targets("ALL", roster);
+    let mut end_by_uid = HashMap::new();
+    let step_targets = steps
+        .iter()
+        .map(|step| {
+            if !exact_plan {
+                return Ok(resolve_targets(&step.target_group, roster));
+            }
+            let uids = step.target_uids.as_deref().unwrap_or_default();
+            if step.repeat > 1 {
+                return Err(CoreError::Validation(
+                    "Formation repeats must use scheduled steps".into(),
+                ));
+            }
+            validate_exact_cue_step(
+                uids,
+                step.action_group.map(i32::from),
+                step.offset_ms,
+                step.hold_ms.unwrap_or_default(),
+                &mut end_by_uid,
+            )?;
+            Ok(resolve_exact_cue_robots(uids, formation_roster)?
+                .into_iter()
+                .map(|robot| (robot.ip.clone(), robot.alias.clone()))
+                .collect())
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let end_ms = end_by_uid.values().copied().max().unwrap_or_default();
+    if exact_plan {
+        let mut uids: Vec<_> = end_by_uid.keys().map(|uid| uid.to_string()).collect();
+        uids.sort();
+        all = resolve_exact_cue_robots(&uids, formation_roster)?
+            .into_iter()
+            .map(|robot| (robot.ip.clone(), robot.alias.clone()))
+            .collect();
+    }
     let start = Instant::now();
     let mut logs = Vec::new();
     let mut seq = 0u32;
+    let mut aborted = false;
 
-    for step in &steps {
-        while start.elapsed().as_millis() < step.offset_ms as u128 {
+    for (step, targets) in steps.iter().zip(step_targets) {
+        loop {
             if abort.load(Ordering::SeqCst) {
-                let all = resolve_targets("ALL", roster);
                 let _ = emergency_stop(&all, seq);
                 return Ok(TcpRunReport {
                     program_id: program.id.clone(),
@@ -404,30 +626,47 @@ pub fn play_tcp_cue(
                     total_elapsed_ms: start.elapsed().as_millis() as u64,
                 });
             }
+            if start.elapsed().as_millis() >= step.offset_ms as u128 {
+                break;
+            }
             thread::sleep(Duration::from_millis(10));
         }
         seq += 1;
-        let targets = resolve_targets(&step.target_group, roster);
         let dispatches = if let Some(group) = step.action_group {
             run_action_group(&targets, group, step.repeat.max(1), seq)
         } else {
             dispatch_pose(&targets, &step.pose, step.duration_ms, seq)
         };
+        let failed =
+            dispatches.len() != targets.len() || dispatches.iter().any(|dispatch| !dispatch.ok);
         logs.push(TcpStepLog {
             step_id: step.id.clone(),
             label: step.label.clone(),
             offset_ms: start.elapsed().as_millis() as u64,
             dispatches,
         });
+        if exact_plan && failed {
+            aborted = true;
+            break;
+        }
     }
 
-    let all = resolve_targets("ALL", roster);
-    seq += 1;
-    let _ = emergency_stop(&all, seq);
+    if exact_plan {
+        while !aborted && start.elapsed().as_millis() < end_ms as u128 {
+            aborted = abort.load(Ordering::SeqCst);
+            if !aborted {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        aborted |= abort.load(Ordering::SeqCst);
+    }
+    if !exact_plan || aborted {
+        let _ = emergency_stop(&all, seq + 1);
+    }
     Ok(TcpRunReport {
         program_id: program.id.clone(),
         program_name: program.name.clone(),
-        aborted: false,
+        aborted,
         steps: logs,
         total_elapsed_ms: start.elapsed().as_millis() as u64,
     })
@@ -436,6 +675,7 @@ pub fn play_tcp_cue(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::TcpCueStep;
 
     #[test]
     fn builds_40_byte_frame() {
@@ -464,6 +704,28 @@ mod tests {
     }
 
     #[test]
+    fn tcp_formation_rejects_missing_uid_before_using_legacy_alias_targets() {
+        let program = TcpCueProgram {
+            id: "formation".into(),
+            name: "formation".into(),
+            steps: vec![TcpCueStep {
+                id: "step".into(),
+                target_group: "ALL".into(),
+                target_uids: Some(vec!["missing-uid".into()]),
+                action_group: Some(9),
+                hold_ms: Some(800),
+                ..TcpCueStep::default()
+            }],
+        };
+        let roster = vec![("127.0.0.1".into(), "missing-uid".into(), "ALL".into())];
+        let abort = Arc::new(AtomicBool::new(false));
+        let error = play_tcp_cue(&program, &roster, &abort).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("Invalid or duplicate Tonybot target"));
+    }
+
+    #[test]
     fn resolves_groups() {
         let roster = vec![
             ("192.168.1.1".into(), "lead".into(), "front".into()),
@@ -472,5 +734,40 @@ mod tests {
         assert_eq!(resolve_targets("ALL", &roster).len(), 2);
         assert_eq!(resolve_targets("front", &roster).len(), 1);
         assert_eq!(resolve_targets("wing", &roster)[0].0, "192.168.1.2");
+    }
+
+    #[test]
+    fn merges_tcp_and_udp_scan_results_by_ip() {
+        let tcp = vec![
+            (
+                TcpDiscoveredDevice {
+                    mac: "AABBCCDDEEFF".into(),
+                    ip: "192.168.1.20".into(),
+                },
+                9,
+            ),
+            (
+                TcpDiscoveredDevice {
+                    mac: "112233445566".into(),
+                    ip: "192.168.1.21".into(),
+                },
+                17,
+            ),
+        ];
+        let udp = vec![DiscoveredDevice {
+            id: "Tonybot_20".into(),
+            ip: "192.168.1.20".into(),
+            model: Some(RobotModel::Tonybot),
+            raw_reply: "Tonybot_20|END".into(),
+            rtt_ms: 14,
+        }];
+        let merged = merge_smart_scan_results(tcp, udp);
+        assert_eq!(merged.len(), 2);
+        assert!(merged[0].supports_tcp && merged[0].supports_udp);
+        assert_eq!(merged[0].mac.as_deref(), Some("AABBCCDDEEFF"));
+        assert_eq!(merged[0].device_id.as_deref(), Some("Tonybot_20"));
+        assert_eq!(merged[0].rtt_ms, 14);
+        assert!(merged[1].supports_tcp && !merged[1].supports_udp);
+        assert_eq!(merged[1].rtt_ms, 17);
     }
 }

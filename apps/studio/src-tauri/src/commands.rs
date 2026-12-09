@@ -7,8 +7,8 @@ use hiwonder_core::{
         FlashBurnReport, HidDeviceCandidate, HidExperimentalResult, HidPacketPreview,
         OfficialActionFull, OfficialActionIndex, RobAction, RobotModel, SafetyReport,
         SerialPortInfoDto, SerialProbeResult, SerialUploadReport, ServoMapDocument,
-        ServoOffsetItem, ServoPosItem, SpliceSegmentInput, TcpActionReport, TcpCueProgram,
-        TcpDiscoveredDevice, TcpDispatchResult, TcpRunReport, WiredPlaybackReport,
+        ServoOffsetItem, ServoPosItem, SmartScanReport, SpliceSegmentInput, TcpActionReport,
+        TcpCueProgram, TcpDiscoveredDevice, TcpDispatchResult, TcpRunReport, WiredPlaybackReport,
     },
     rob_codec, rob_safety, scheduler, store,
 };
@@ -23,7 +23,36 @@ use tauri::State;
 pub struct AppState {
     pub paths: store::StudioPaths,
     pub cue_abort: Arc<AtomicBool>,
+    pub fleet_cue: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     pub lock: Mutex<()>,
+}
+
+struct FleetCueRun {
+    active: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    abort: Arc<AtomicBool>,
+}
+
+impl FleetCueRun {
+    fn begin(state: &AppState) -> Result<Self, String> {
+        let mut active = state.fleet_cue.lock().map_err(map_err)?;
+        if active.is_some() {
+            return Err("已有群控节目正在运行".into());
+        }
+        let abort = Arc::new(AtomicBool::new(false));
+        *active = Some(Arc::clone(&abort));
+        Ok(Self {
+            active: Arc::clone(&state.fleet_cue),
+            abort,
+        })
+    }
+}
+
+impl Drop for FleetCueRun {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.active.lock() {
+            *active = None;
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -418,10 +447,9 @@ pub async fn fleet_play_cue_program(
     program: CueProgram,
     roster: Vec<DeviceRosterItem>,
 ) -> Result<CueRunReport, String> {
-    state.cue_abort.store(false, Ordering::SeqCst);
-    let abort_flag = Arc::clone(&state.cue_abort);
+    let run = FleetCueRun::begin(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        scheduler::play_cue_program(&program, &roster, &abort_flag).map_err(map_err)
+        scheduler::play_cue_program(&program, &roster, &run.abort).map_err(map_err)
     })
     .await
     .map_err(map_err)?
@@ -429,16 +457,18 @@ pub async fn fleet_play_cue_program(
 
 #[tauri::command]
 pub fn fleet_abort_cue(state: State<'_, AppState>) {
-    state.cue_abort.store(true, Ordering::SeqCst);
+    if let Ok(active) = state.fleet_cue.lock() {
+        if let Some(abort) = active.as_ref() {
+            abort.store(true, Ordering::SeqCst);
+        }
+    }
 }
 
 #[tauri::command]
 pub async fn fleet_tcp_status(ip: String) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        match fleet_tcp::ping_retry(&ip, 1) {
-            Ok(mac) => Ok(Some(mac)),
-            Err(_) => Ok(None),
-        }
+    tauri::async_runtime::spawn_blocking(move || match fleet_tcp::ping_retry(&ip, 1) {
+        Ok(mac) => Ok(Some(mac)),
+        Err(_) => Ok(None),
     })
     .await
     .map_err(map_err)?
@@ -461,6 +491,19 @@ pub async fn fleet_tcp_discover(
     })
     .await
     .map_err(map_err)?
+}
+
+#[tauri::command]
+pub async fn fleet_smart_scan(
+    timeout_ms: u64,
+    hints: Vec<String>,
+    broadcast_ip: Option<String>,
+) -> Result<SmartScanReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        fleet_tcp::smart_scan(timeout_ms, &hints, broadcast_ip.as_deref())
+    })
+    .await
+    .map_err(map_err)
 }
 
 #[tauri::command]
@@ -532,11 +575,17 @@ pub async fn fleet_tcp_play_cue(
     state: State<'_, AppState>,
     program: TcpCueProgram,
     roster: Vec<(String, String, String)>,
+    formation_roster: Option<Vec<DeviceRosterItem>>,
 ) -> Result<TcpRunReport, String> {
-    state.cue_abort.store(false, Ordering::SeqCst);
-    let abort_flag = Arc::clone(&state.cue_abort);
+    let run = FleetCueRun::begin(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        fleet_tcp::play_tcp_cue(&program, &roster, &abort_flag).map_err(map_err)
+        match formation_roster {
+            Some(devices) => {
+                fleet_tcp::play_tcp_cue_with_targets(&program, &roster, &devices, &run.abort)
+            }
+            None => fleet_tcp::play_tcp_cue(&program, &roster, &run.abort),
+        }
+        .map_err(map_err)
     })
     .await
     .map_err(map_err)?

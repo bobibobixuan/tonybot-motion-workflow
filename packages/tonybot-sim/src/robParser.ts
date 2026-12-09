@@ -14,6 +14,8 @@ export const FILE_HEADER_SIZE = 16;
 export const FRAME_HEADER_SIZE = 8;
 export const ACTIVE_CHANNELS = 16;
 export const WORDS_PER_CHANNEL = 3;
+const FRAME_MARKER = 0x5555;
+const ACT40_VERSION = 2;
 const TEA_DELTA = 0x9e3779b9;
 const TEA_ROUNDS = 32;
 const TEA_SUM_INIT = (TEA_DELTA * TEA_ROUNDS) >>> 0;
@@ -145,16 +147,21 @@ export function buildRobBytes(frames: readonly ActionFrame[]): Uint8Array {
   output.set([0x41, 0x43, 0x54, 0x2d, 0x34, 0x30], 0); // 'ACT-40'
   output[6] = frames.length & 0xff;
   output[7] = (frames.length >>> 8) & 0xff;
+  const view = new DataView(output.buffer);
+  view.setUint16(12, ACT40_VERSION, true);
   frames.forEach((frame, index) => {
     const start = FILE_HEADER_SIZE + index * FRAME_SIZE;
     const duration = Math.max(0, Math.min(0xffff, Math.round(frame.durationMs ?? frame.duration)));
-    output[start] = duration & 0xff;
-    output[start + 1] = (duration >>> 8) & 0xff;
+    view.setUint16(start, duration, true);
+    view.setUint16(start + 2, FRAME_MARKER, true);
     for (let channel = 0; channel < ACTIVE_CHANNELS; channel++) {
       const value = Math.max(0, Math.min(0xffff, Math.round(frame.pose[channel] ?? 500)));
       const offset = start + FRAME_HEADER_SIZE + channel * WORDS_PER_CHANNEL * 2;
-      output[offset] = value & 0xff;
-      output[offset + 1] = (value >>> 8) & 0xff;
+      view.setUint16(offset, value, true);
+    }
+    for (let offset = start + FRAME_HEADER_SIZE + ACTIVE_CHANNELS * WORDS_PER_CHANNEL * 2;
+      offset < start + FRAME_SIZE; offset += WORDS_PER_CHANNEL * 2) {
+      view.setUint16(offset, FRAME_MARKER, true);
     }
   });
   return output;

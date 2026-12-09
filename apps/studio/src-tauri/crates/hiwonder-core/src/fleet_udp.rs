@@ -3,13 +3,19 @@ use crate::models::{
     DeliveryPlan, DeviceCalibration, DiscoveredDevice, DispatchResult, DispatchTarget, RobotModel,
 };
 use std::collections::HashMap;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
+
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
 
 pub const RECV_PORT: u16 = 9025;
 pub const SEND_PORT: u16 = 9027;
 pub const DISCOVERY_PAYLOAD: &str = "CMD|0|$";
+pub const SCAN_TIMEOUT_MS_DEFAULT: u64 = 1200;
+pub const DISPATCH_COPIES_DEFAULT: u8 = 3;
 
 pub fn parse_discovery_reply(raw: &str) -> Option<String> {
     let cleaned = raw
@@ -98,20 +104,216 @@ fn bind_fleet_socket() -> Result<UdpSocket> {
     Ok(sock)
 }
 
+pub fn parse_subnet_prefix(input: &str) -> Option<[u8; 3]> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let no_cidr = trimmed.split('/').next().unwrap_or(trimmed).trim_end_matches('.');
+    let parts: Vec<&str> = no_cidr.split('.').collect();
+    if parts.len() < 3 || parts.len() > 4 {
+        return None;
+    }
+    let a: u8 = parts[0].parse().ok()?;
+    let b: u8 = parts[1].parse().ok()?;
+    let c: u8 = parts[2].parse().ok()?;
+    if parts.len() == 4 {
+        let _: u8 = parts[3].parse().ok()?;
+    }
+    // Reject loopback, unspecified, link-local, multicast
+    if a == 0 || a == 127 || (a == 169 && b == 254) || a >= 224 {
+        return None;
+    }
+    Some([a, b, c])
+}
+
+fn is_private_lan_prefix(p: [u8; 3]) -> bool {
+    p[0] == 10 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && (16..=31).contains(&p[1]))
+}
+
+fn push_unique_subnet(out: &mut Vec<[u8; 3]>, p: [u8; 3]) {
+    if !out.contains(&p) {
+        out.push(p);
+    }
+}
+
+/// Parse active private IPv4 /24 subnets from Windows `ipconfig` output (English & localized Chinese).
+/// Physical LAN adapters are returned ahead of virtual switches (vEthernet / WSL / Hyper-V / Docker / VPN).
+pub fn parse_windows_ipconfig_subnets(text: &str) -> Vec<[u8; 3]> {
+    let mut physical: Vec<[u8; 3]> = Vec::new();
+    let mut virtual_only: Vec<[u8; 3]> = Vec::new();
+    let mut current_is_virtual = false;
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        // Top-level adapter header lines start at column 0 and end with ':'
+        if !line.starts_with(' ') && !line.starts_with('\t') && trimmed.ends_with(':') {
+            let lower = trimmed.to_ascii_lowercase();
+            current_is_virtual = lower.contains("vethernet")
+                || lower.contains("wsl")
+                || lower.contains("hyper-v")
+                || lower.contains("docker")
+                || lower.contains("vmware")
+                || lower.contains("virtualbox")
+                || lower.contains("loopback")
+                || lower.contains("mihomo")
+                || lower.contains("clash")
+                || lower.contains("tailscale")
+                || lower.contains("wireguard")
+                || lower.contains("zerotier");
+            continue;
+        }
+        if !line.contains("IPv4") && !line.contains("IP Address") {
+            continue;
+        }
+        if let Some(rhs) = line.split(':').nth(1) {
+            // Strip localized suffixes such as "(Preferred)" or "(首选)"
+            let candidate = rhs.split('(').next().unwrap_or(rhs).trim();
+            if let Ok(IpAddr::V4(v4)) = candidate.parse::<IpAddr>() {
+                let o = v4.octets();
+                let p = [o[0], o[1], o[2]];
+                if is_private_lan_prefix(p) {
+                    if current_is_virtual {
+                        push_unique_subnet(&mut virtual_only, p);
+                    } else {
+                        push_unique_subnet(&mut physical, p);
+                    }
+                }
+            }
+        }
+    }
+
+    if physical.is_empty() {
+        virtual_only
+    } else {
+        physical
+    }
+}
+
+/// Auto-detect local private IPv4 /24 subnets (default route + NIC enumeration)
+/// merged with user/roster hints so scanning works out-of-the-box even on an empty roster
+/// or multi-homed Windows machines where 255.255.255.255 broadcast is dropped.
+pub fn detect_local_subnets(hints: &[String]) -> Vec<[u8; 3]> {
+    let mut subnets: Vec<[u8; 3]> = Vec::new();
+    for h in hints {
+        if let Some(p) = parse_subnet_prefix(h) {
+            push_unique_subnet(&mut subnets, p);
+        }
+    }
+
+    // 1. Default-route outbound interface probe (no packets actually sent)
+    for probe_target in ["8.8.8.8:80", "192.168.1.1:80", "192.168.43.1:80"] {
+        if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+            if sock.connect(probe_target).is_ok() {
+                if let Ok(SocketAddr::V4(v4)) = sock.local_addr() {
+                    let o = v4.ip().octets();
+                    let p = [o[0], o[1], o[2]];
+                    if is_private_lan_prefix(p) {
+                        push_unique_subnet(&mut subnets, p);
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Enumerate active private LAN adapters
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if let Ok(output) = Command::new("ipconfig")
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            let text = String::from_utf8_lossy(&output.stdout);
+            for p in parse_windows_ipconfig_subnets(&text) {
+                push_unique_subnet(&mut subnets, p);
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(output) = Command::new("hostname").arg("-I").output() {
+            let text = String::from_utf8_lossy(&output.stdout);
+            for token in text.split_whitespace() {
+                if let Ok(IpAddr::V4(v4)) = token.parse::<IpAddr>() {
+                    let o = v4.octets();
+                    let p = [o[0], o[1], o[2]];
+                    if is_private_lan_prefix(p) {
+                        push_unique_subnet(&mut subnets, p);
+                    }
+                }
+            }
+        }
+    }
+
+    // Prioritize 192.168.* (Wi-Fi routers & mobile hotspots) ahead of 172.* virtual NICs
+    subnets.sort_by_key(|p| match p[0] {
+        192 => 0u8,
+        10 => 1u8,
+        _ => 2u8,
+    });
+    subnets.truncate(4);
+    subnets
+}
+
+pub fn format_subnet_cidr(p: [u8; 3]) -> String {
+    format!("{}.{}.{}.0/24", p[0], p[1], p[2])
+}
+
 pub fn scan_robots(timeout_ms: u64, broadcast_ip: Option<&str>) -> Result<Vec<DiscoveredDevice>> {
+    scan_robots_with_hints(timeout_ms, broadcast_ip, &[])
+}
+
+pub fn scan_robots_with_hints(
+    timeout_ms: u64,
+    broadcast_ip: Option<&str>,
+    hints: &[String],
+) -> Result<Vec<DiscoveredDevice>> {
     let sock = bind_fleet_socket()?;
-    let target_ip = broadcast_ip.unwrap_or("255.255.255.255");
-    let dest = format!("{}:{}", target_ip, SEND_PORT);
+    let target_ip = broadcast_ip
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("255.255.255.255");
+    let primary_dest = format!("{}:{}", target_ip, SEND_PORT);
+
+    let mut all_hints: Vec<String> = hints.to_vec();
+    if target_ip != "255.255.255.255" {
+        all_hints.push(target_ip.to_string());
+    }
+    let subnets = detect_local_subnets(&all_hints);
+
+    let send_probes = |sock: &UdpSocket, unicast_sweep: bool| {
+        let _ = sock.send_to(DISCOVERY_PAYLOAD.as_bytes(), &primary_dest);
+        if target_ip != "255.255.255.255" {
+            let _ = sock.send_to(
+                DISCOVERY_PAYLOAD.as_bytes(),
+                format!("255.255.255.255:{}", SEND_PORT),
+            );
+        }
+        for p in &subnets {
+            let bcast = SocketAddr::from((Ipv4Addr::new(p[0], p[1], p[2], 255), SEND_PORT));
+            let _ = sock.send_to(DISCOVERY_PAYLOAD.as_bytes(), bcast);
+            if unicast_sweep {
+                for host in 1u8..255 {
+                    let dst = SocketAddr::from((Ipv4Addr::new(p[0], p[1], p[2], host), SEND_PORT));
+                    let _ = sock.send_to(DISCOVERY_PAYLOAD.as_bytes(), dst);
+                }
+            }
+        }
+    };
 
     let mut found: HashMap<String, DiscoveredDevice> = HashMap::new();
     let start = Instant::now();
     let deadline = Duration::from_millis(timeout_ms.clamp(500, 10_000));
     let mut last_ping = Instant::now() - Duration::from_secs(2);
+    let mut swept_once = false;
     let mut buf = [0u8; 1024];
 
     while start.elapsed() < deadline {
-        if last_ping.elapsed() >= Duration::from_millis(900) {
-            let _ = sock.send_to(DISCOVERY_PAYLOAD.as_bytes(), &dest);
+        if last_ping.elapsed() >= Duration::from_millis(850) {
+            send_probes(&sock, !swept_once);
+            swept_once = true;
             last_ping = Instant::now();
         }
         match sock.recv_from(&mut buf) {
@@ -282,6 +484,46 @@ mod tests {
         let (st_mis, p_mis) = compute_delivery_plan(3, 3, Some(20), true);
         assert_eq!(st_mis, "device-mismatch");
         assert_eq!(p_mis.copies, 0);
+    }
+
+    #[test]
+    fn parses_subnet_prefixes_from_ip_cidr_and_prefix() {
+        assert_eq!(parse_subnet_prefix("192.168.43.18"), Some([192, 168, 43]));
+        assert_eq!(parse_subnet_prefix("192.168.1.0/24"), Some([192, 168, 1]));
+        assert_eq!(parse_subnet_prefix("10.0.5"), Some([10, 0, 5]));
+        assert_eq!(parse_subnet_prefix("127.0.0.1"), None);
+        assert_eq!(parse_subnet_prefix("169.254.10.2"), None);
+        assert_eq!(parse_subnet_prefix("not-an-ip"), None);
+    }
+
+    #[test]
+    fn parses_localized_windows_ipconfig_and_deprioritizes_virtual_nics() {
+        let sample = r#"
+Windows IP Configuration
+
+Unknown adapter Mihomo:
+
+   IPv4 Address. . . . . . . . . . . : 198.18.0.1
+
+以太网适配器 以太网:
+
+   IPv4 地址 . . . . . . . . . . . . : 192.168.3.156(首选)
+
+Ethernet adapter vEthernet (WSL (Hyper-V firewall)):
+
+   IPv4 Address. . . . . . . . . . . : 172.20.80.1(Preferred)
+"#;
+        assert_eq!(parse_windows_ipconfig_subnets(sample), vec![[192, 168, 3]]);
+
+        let virtual_only = r#"
+Ethernet adapter vEthernet (Default Switch):
+
+   IPv4 Address. . . . . . . . . . . : 172.22.176.1
+"#;
+        assert_eq!(
+            parse_windows_ipconfig_subnets(virtual_only),
+            vec![[172, 22, 176]]
+        );
     }
 }
 

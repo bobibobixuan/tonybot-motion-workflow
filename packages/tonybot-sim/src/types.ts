@@ -210,6 +210,28 @@ export interface SelfCollisionHit {
   midpoint: Vec3;
 }
 
+export type HeadHazardLevel = 'safe' | 'warning' | 'critical';
+
+/**
+ * Structural impact monitor for Tonybot's fragile 2-DOF head/neck pan-tilt
+ * servo assembly (torso-local y ∈ [0.315, 0.380] m). Added after real-hardware
+ * testing of `原创-前滚翻.rob` confirmed inverted rolls damage the neck motor.
+ */
+export interface HeadHazardTelemetry {
+  /** Minimum world-Y height (m) across the head-crown sensor points. */
+  crownHeightMeters: number;
+  /** Downward vertical velocity (m/s, >= 0) of the lowest head-crown point. */
+  downwardSpeedMps: number;
+  /** Total linear speed (m/s) of the lowest head-crown point when near ground. */
+  impactSpeedMps: number;
+  /** True when torso tilt >= 135° (inverted over the head/neck axis). */
+  inverted: boolean;
+  /** True when head crown is within 2.5 cm of the ground while tilted >= 105°. */
+  groundContact: boolean;
+  /** Structural risk tier: safe / warning / critical. */
+  riskLevel: HeadHazardLevel;
+}
+
 /** World-space pose of a single rigid body. */
 export interface BodyTransform {
   id: string;
@@ -269,6 +291,8 @@ export interface PhysicsTelemetry {
   selfCollisions: SelfCollisionHit[];
   /** Peak penetration depth (meters) across active self-collision pairs (0 if clean). */
   maxSelfPenetrationMeters: number;
+  /** Real-time head/neck ground-impact and inverted load-bearing hazard telemetry. */
+  headHazard: HeadHazardTelemetry;
 }
 
 export interface TimelineOptions {

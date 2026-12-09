@@ -4,12 +4,18 @@ Tonybot 的纯 TypeScript 仿真库：Rapier3D **自由刚体**物理（真实�
 
 > 物理与稳定度结果仅供仿真参考，**不是实机安全认证**。
 
+## 文档导航
+
+- [工作台操作手册与核心库 API 参考](./docs/workbench-and-api.md)：Mermaid 架构图、全部工作面板交互、`physics.json` Schema、6 组碰撞位掩码与 38 对自碰撞清单、GLB 运行时重挂说明。
+- [物理建模与仿真架构（核心白皮书 15）](../../knowledge/docs/15-物理建模与仿真架构.md)：四项物理建模根因、240 Hz 引擎推导与 Sim-to-Real 证据链。
+- [统一单仓总门户](../../README.md)：四大子系统、完整文档导航与原创动作库入口。
+
 ## 启动调试工作台
 
 ```bash
 cd packages/tonybot-sim
 pnpm install
-pnpm dev          # http://localhost:5173
+pnpm dev          # Vite 默认端口 http://localhost:5173
 ```
 
 Vite dev/preview 中间件直接映射仓库中的单一事实来源，**不复制** GLB 或 200 个官方动作 JSON：
@@ -89,7 +95,8 @@ pnpm test && pnpm typecheck
 ## 验证
 
 ```bash
-pnpm test        # 41 个用例（含 17 号大鹏展翅完整开环单脚物理回归与 FK 支撑脚对齐）
+pnpm test        # 45 个用例：config 11 / fkGroundAlign 4 / physics 21 / stability 9
+                 # 含 17 号大鹏展翅完整开环单脚物理回归与 FK 支撑脚对齐
 pnpm typecheck
 pnpm build:lib   # 纯库产物，externalize three / rapier，不含 workbench
 pnpm build       # 可预览工作台静态构建

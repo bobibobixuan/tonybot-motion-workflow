@@ -17,7 +17,7 @@ data/official-actions/
 
 ```json
 {
-  "total": 204,
+  "total": 200,
   "categories": [
     {"key": "dance", "name": "Dance"},
     {"key": "locomotion", "name": "Locomotion"},

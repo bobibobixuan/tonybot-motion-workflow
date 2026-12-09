@@ -72,6 +72,7 @@ export interface CueStep {
   action: number;
   actionType: number;
   targetGroup: string;
+  targetUids?: string[];
   holdMs: number;
 }
 
@@ -114,15 +115,35 @@ export interface TcpCueStep {
   label: string;
   offsetMs: number;
   targetGroup: string;
+  targetUids?: string[];
   pose: number[];
   durationMs: number;
   actionGroup?: number | null;
   repeat?: number;
+  holdMs?: number;
 }
 
 export interface TcpDiscoveredDevice {
   mac: string;
   ip: string;
+}
+
+export interface SmartScannedDevice {
+  ip: string;
+  mac: string | null;
+  deviceId: string | null;
+  model: RobotModel | null;
+  supportsTcp: boolean;
+  supportsUdp: boolean;
+  rttMs: number;
+  subnet: string;
+}
+
+export interface SmartScanReport {
+  devices: SmartScannedDevice[];
+  scannedSubnets: string[];
+  elapsedMs: number;
+  udpError: string | null;
 }
 
 export interface TcpActionReport {
@@ -261,6 +282,7 @@ export interface ServoMapEntry {
   axis_type: string;
   neutral: number;
   direction_sign: number;
+  sim_direction_sign?: number;
   motion_zh: string;
   group: string;
   mirror_id: number;

@@ -132,7 +132,9 @@ pub fn parse_rob_bytes(bytes: &[u8], name: &str) -> Result<RobAction> {
         let fb = &payload[idx * FRAME_SIZE..(idx + 1) * FRAME_SIZE];
         let duration_ms = read_u16_le(fb, 0);
         let marker = read_u16_le(fb, 2);
-        if marker != FRAME_MARKER {
+        // The original TypeScript exporter left these bytes and the file version at zero.
+        let legacy_web_frame = header_version == 0 && header_reserved == 0 && marker == 0;
+        if marker != FRAME_MARKER && !legacy_web_frame {
             return Err(CoreError::Codec(format!(
                 "Frame {} invalid marker 0x{:04X} (expected 0x5555)",
                 idx, marker
@@ -298,6 +300,36 @@ pub fn splice_official_segments(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imports_legacy_web_actions_and_reexports_canonical_markers() {
+        let bytes = include_bytes!("../../../../../../custom-actions/巧劲-科目三.rob");
+        assert_eq!(&bytes[12..16], &[0; 4]);
+        assert_eq!(read_u16_le(bytes, HEADER_SIZE + 2), 0);
+        let plain = parse_rob_bytes(bytes, "巧劲-科目三").unwrap();
+        assert_eq!(plain.frames.len(), 65);
+        assert_eq!(plain.frames[0].duration_ms, read_u16_le(bytes, HEADER_SIZE));
+        assert_eq!(plain.frames[0].pose[0], read_u16_le(bytes, HEADER_SIZE + 8));
+
+        let mut encrypted = bytes.to_vec();
+        encrypted[8..12].copy_from_slice(EYPT_TAG);
+        transform_payload(&mut encrypted[HEADER_SIZE..], true).unwrap();
+        let eypt = parse_rob_bytes(&encrypted, "legacy-encrypted").unwrap();
+        assert_eq!(eypt.tag, RobTag::Eypt);
+        assert_eq!(eypt.frames[0].pose, plain.frames[0].pose);
+
+        let canonical = encode_rob_bytes(&plain, false).unwrap();
+        for frame in canonical[HEADER_SIZE..].chunks_exact(FRAME_SIZE) {
+            assert_eq!(read_u16_le(frame, 2), FRAME_MARKER);
+        }
+
+        let mut invalid = bytes.to_vec();
+        invalid[HEADER_SIZE + 2] = 1;
+        assert!(parse_rob_bytes(&invalid, "invalid-marker").is_err());
+        invalid[HEADER_SIZE + 2] = 0;
+        invalid[12] = 2;
+        assert!(parse_rob_bytes(&invalid, "nonlegacy-zero-marker").is_err());
+    }
 
     #[test]
     fn tea_block_roundtrip_and_rob_codec_roundtrip() {

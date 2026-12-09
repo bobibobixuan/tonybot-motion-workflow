@@ -1,138 +1,80 @@
-# Tonybot Simulator 交接文档
+# Tonybot 统一单仓交接文档
 
-## 0. 一句话现状（2026-12-08 已解决）
+**当前工作区版本 `v0.11.2`（2026-12-09）**
 
-**根因已重新定位并彻底解决**：问题**不是**缺少主动平衡控制（真机 `.rob` 为纯开环播放），而是模拟器存在四项物理/运动学建模错误：
+阵列场景与群控预览的操作入口见 [Hiwonder Studio README](apps/studio/README.md#阵列场景与真机节目)。[0.11.1](changelog/0.11.1.md) 修复高 DPI 取景，支持右键平移和宽幅预演，更新舞台布景。[0.11.0](changelog/0.11.0.md) 保留初版与模拟桌面接口的验证记录。以下段落保留 v0.9.0 统一单仓的基线。
 
-1. **ID1 / ID9 关节拓扑错误**：真机 16-DOF Tonybot 每条腿为 5-DOF 串联链（`hip_roll → hip_pitch → knee → ankle_pitch → ankle_roll`），`ID1` / `ID9` 是位于脚踝的 **踝侧摆轴（Z 轴）**，而非髋偏航（Y 轴）。跨全部 200 个官方动作统计，`ID1/ID5` 与 `ID9/ID13` 分别在 94.2%（2577/2736）和 97.3%（2385/2452）的帧中同向联动构成平行四边形侧移；`action-17` f1–f2 仅移动 ID1/ID9 将质心侧移到左脚上方（修正后 f4 静态稳定裕度 `+26.8 mm`）。
-2. **舵机行程刻度错误**：LX-824HV / LX-16A 总线舵机 `0–1000` 对应真实 **`0°–240°`（`0.24°/unit`）**，而非 `180°`。
-3. **小连杆电枢惯量缺失导致 Rapier PGS 求解塌陷**：原双轴过渡刚体惯量仅 `1.5e-6 kg·m²`（与躯干相差千倍），现加入 `1e-4 kg·m²` 折算齿轮箱电枢惯量并校准腿部 PD/限位。
-4. **多轴非同步限速**：`applyMotorTargets` 改为多轴比例同步插补（按实机 `5.2 rad/s` 腿速 / `7.3 rad/s` 臂速对齐到达时间），避免大小行程关节不同步导致俯仰踢翻。
+Windows x64 NSIS 安装包位于 `apps/studio/release/Hiwonder Studio_0.11.2_x64-setup.exe`，大小 8,432,546 字节，SHA-256 为 `825b4df61f089623aef2fd7cd22a3f03850175c7c6583d6950cb9d4646a09e44`。安装包未签名。已解包核对 308 个资源文件，并从解包目录启动桌面端，验证《科目三》65 帧能通过文件选择器导入，101 个内置动作和 11 个原创动作均可解析。安装向导和实体机群仍待验收。
 
-**验证结果**：在**纯开环 Rapier3D 物理**（`servoHold` 关闭、无外力）下，`17号大鹏展翅` 完整 30 帧（10.7 s）全程不倒，`maxTilt = 27.7°`，左脚单脚稳定站立 **`6.46 s`**（右脚离地最高 `15.8 cm`），结束平稳落回双脚（`endTilt = 3.8°`）；`pnpm test` **41/41 通过**，`pnpm typecheck` / `pnpm build:lib` / `pnpm build` 全部通过。
-
----
-
-### 历史交接记录（修正前调查日志）
-
-物理仿真工作台（`packages/tonybot-sim`）已搭起来、能跑，37→38 个测试全绿；当时「17号大鹏展翅」在模拟器里约 2.05 s 崩，曾怀疑缺少主动平衡控制。以下保留当时记录供参考。
-
-仓库：`https://code.avorenq.com/admin/bot.git`（分支 main）
-本地：`c:\Users\bobibobixuan\.t3\scratch\2026-12-07-home-agent-workspace-games-tonybot-04cad28e\bot`
+本文件只记录**当前**交接状态与待核验项。详细物理推导、失败实验与证据链见权威白皮书
+[knowledge/docs/15-物理建模与仿真架构.md](knowledge/docs/15-物理建模与仿真架构.md)；
+版本历史见 [CHANGELOG.md](CHANGELOG.md) 与 [changelog/](changelog/)。
 
 ---
 
-## 1. 环境 / 启动
+## 1. 一句话现状
 
-```bash
-cd packages/tonybot-sim
-pnpm install                  # 已装好，rapier3d-compat@0.21.0 / three@0.187 / vite@7 / vitest@3
-pnpm dev --host 127.0.0.1      # http://127.0.0.1:5173
-pnpm test                      # 38 passed
-pnpm typecheck                 # clean
-```
-
-另一个旧版纯 FK 页面：`simulator/start-simulator.ps1` → `http://127.0.0.1:8123/simulator/`（无物理引擎，不要用它验证物理）。
-
-工作台使用：顶部切 `Rapier3D 物理`，右侧「物理标定」Tab 里有「倒地自动断电」（测倒地动作要取消勾选）和新增的「伺服保持」开关。
+仓库已统一为 `v0.9.0` 单仓：**1 个统一旗舰桌面端 Hiwonder Studio（已完整收编多机群控 + 接入 `@avorenq/tonybot-sim` 240 Hz 3D 物理）+ 1 个可嵌入物理引擎库 `@avorenq/tonybot-sim`（独立工作台 / 无头压测）+ 离线动作研发底座 + 2 个前代历史版（`apps/group-control`、`simulator`）**；
+`packages/tonybot-sim` 45/45 测试通过，`hiwonder-core` Windows 下 19/19 单测通过且 `hiwonder-cli` 编译通过，
+8 个原创 `.rob` 全部零穿模、`rob_safety.py violations = 0`。**仿真已验证，真机仍待实测**（见第 5 节）。
 
 ---
 
-## 2. 已完成且已提交的改动（8 个文件）
+## 2. 已解决的四项物理建模根因（摘要）
 
-| 文件 | 改动 |
-|---|---|
-| `data/physics.json` | 整机质量 1.86→**1.5 kg**（按用户要求）；躯干 `comOffset` 从 `[0,0.23,-0.02]` 改为 `[0,0.285,-0.035]`（上抬到胸腔、后移）；16 关节阻尼统一 ×0.6（0.8–2.6 → 0.48–1.56） |
-| `types.ts` | 新增 `ServoHoldConfig` 类型 + `PhysicsConfigPatch.servoHold` + `PhysicsConfig.servoHold` |
-| `physics/rapierEngine.ts` | 新增可开关的伺服保持闭环：按躯干 pitch/roll 与质心 x/z 误差，每步重算踝/髋/髋侧摆的目标角修正（`servoHoldCorrection` + `applyMotorTargets`）；`JointRecord` 加 `motorTargetRad` 让遥测反映实际下发目标 |
-| `render/tonybotScene.ts` | `mergeConfigPatch` 深合并 `servoHold` |
-| `workbench/app.ts` | 物理标定面板加「伺服保持（通电平衡闭环）」开关 |
-| `tests/config.test.ts` | 质量断言 1.86 → 1.5 |
-| `tests/physics.test.ts` | CoM 断言 <0.18 → <0.21（实测 19.1 cm）；新增 servoHold 单元测试 |
-| `README.md` | 质量/CoM 说明更新 |
+早期「17 号大鹏展翅约 2 s 崩溃」并非缺少主动平衡控制（真机 `.rob` 为纯开环播放），而是四个建模错误：
 
-**重要**：所有物理参数改动都是用户明确要求的；测试断言随之更新，`pnpm test` 38/38 通过。
+1. **ID1 / ID9 关节拓扑错误**：真机每条腿为 5-DOF 串联链 `hip_roll → hip_pitch → knee → ankle_pitch → ankle_roll`，ID1/ID9 是**踝侧摆（Z 轴）**而非髋偏航（Y 轴）。`glbRig.ts` 已在加载时对旧 GLB 做 `hip_yaw → ankle_roll` 运行时重挂；跨 200 个官方动作统计，ID1/ID5 与 ID9/ID13 分别在 94.2% / 97.3% 的帧中同向联动。
+2. **舵机行程刻度错误**：LX-824HV / LX-16A 的 `0–1000` 对应真实 **`0°–240°`（0.24°/unit）**，不是 180°。
+3. **小连杆电枢惯量缺失导致 Rapier PGS 求解塌陷**：双轴过渡刚体加入 `1e-4 kg·m²` 折算齿轮箱电枢惯量，并校准腿部 PD/限位。
+4. **多轴非同步限速**：`applyMotorTargets` 改为多轴比例同步插补（腿 `5.2 rad/s`、臂 `7.3 rad/s`），避免大小行程关节不同步导致俯仰踢翻。
+
+**验证结果**：纯开环 Rapier3D（`servoHold` 关闭、无外力）下，`17号大鹏展翅` 完整 30 帧（10.7 s）
+全程不倒，左脚单脚稳定站立约 **6.46 s**（右脚离地最高 `15.8 cm`），结束平稳落回双脚。
 
 ---
 
-## 3. 核心未解问题与证据链
+## 3. 各子系统验证基线
 
-### 3.1 现象
-
-- 真机照片（用户提供的动作序列 1–29，编号 7/8/9/10 对应 frame 4–26）：真机在 f4 姿态**单脚站立约 7 秒**——支撑脚（机器人左腿）整只脚掌平贴桌面，右腿抬起弯膝悬空，躯干大幅侧倾、双臂展开配重。没有外力支撑。
-- 模拟器：action-17 跑到 **f4（第 4 帧，1000 ms 帧）约 2.05 s 就倒**。f4 姿态下质心跑到 `z≈-0.247 m`、`l_foot x≈0.15 m`（腿被甩出），判定摔倒。
-
-### 3.2 真机资料（已核对）
-
-- 原始 `.rob` 文件 `17号大鹏展翅.rob`（ACT-40，7456 字节，30 帧）用项目解析器 `parseRobBuffer` 解析后，与 `data/official-actions/actions/action-17-17.json` **30 帧逐字节完全一致** → 动作数据无误。
-- 真机舵机 LX-824HV：17 kg·cm @11.1V ≈ **1.67 N·m**，转速 0.2 s/60° ≈ 5.2 rad/s。
-- 官方规格：整机约 1.8 kg（17DOF）/ 1.4 kg（16DOF 版）。用户实测要求按 **1.5 kg**。
-
-### 3.3 已排除的因素（全部实测，勿重复）
-
-| 假设 | 实验 | 结果 |
+| 子系统 | 基线 | 验证命令 |
 |---|---|---|
-| 关节符号/方向映射错 | 翻转 `VISUAL_SIGN_BY_JOINT` 的 hip_pitch | 更糟（0.52 s 倒），当前映射正确；与 `simulator/js/robot-scene.js` 两表一致 |
-| 关节层级错 | 对比 physics.json body 链 vs GLB node 层级 | 完全一致（yaw→roll→pitch→knee→ankle） |
-| 力矩不够 | `maxForce` 10→20→40→80→160 | **完全无变化**（始终 2.05 s） |
-| 刚度不够 | `stiffness` 15→50→100→300 | 关节误差能降，但整机仍倒 |
-| 摩擦不够 | ground.friction 0.95→1.5→2.5→4 | 无变化 |
-| 质心位置不对 | 扫 6 组 torso comOffset（y 0.2–0.3, z -0.05–0.2） | 当前 0.285/-0.035 已是最优；全部仍倒 |
-| 帧时长用错 | 用 .rob 真实帧时长（400/500/200/700/1000/100 ms）替代固定 800 ms | 无变化 |
-| 帧间跳变太猛 | 帧间线性插值 `interpolatePose` | 延到 2.92 s，仍倒 |
-| 关节转速太快 | 限速 10→5→3→2 rad/s | 最多 2.12 s，仍倒 |
-| 电机模型不对 | 弹簧 PD 换成软件闭环速度伺服（外环 P + `configureMotorVelocity`） | `r_hip_pitch` 误差从 -0.755→**-0.043 rad**（关节几乎完美跟随），**但整机仍 1.82 s 倒** → 证明关节跟随不是瓶颈 |
-| 反推质量分布 | 坐标下降搜索 torso 质量/质心/腿重 5 参数共几十组 | 最佳 2.27 s（基线 2.05），无解 |
+| `packages/tonybot-sim` | **45/45**：config 11 / fkGroundAlign 4 / physics 21 / stability 9；`pnpm typecheck`、`pnpm build:lib`、`pnpm build` 通过 | `cd packages/tonybot-sim && pnpm test && pnpm typecheck && pnpm build:lib && pnpm build` |
+| `apps/studio` `hiwonder-core` | **19/19** 通信协议 / HID / UART / TEA-32 / 群控 UDP+TCP 单测通过（Windows）；`hiwonder-cli` 编译通过 | `cargo test --manifest-path apps/studio/src-tauri/crates/hiwonder-core/Cargo.toml` |
+| `apps/studio` 前端集成 3D 物理 | `npm run check`（`tsc --noEmit`）与 `npm run build`（Vite 生产构建）0 错通过；`tonybot_rigged.glb`（3,606,460 B）自动打包至 `dist/tonybot-assets/tonybot_rigged.glb` | `cd apps/studio && npm run check && npm run build` |
+| `tools/python` | 4 个官方 `EYPT` 样本往返逐字节一致；`rob_safety.py` 审计 `violations = 0` | 见 [AGENTS.md](AGENTS.md) 第 5 节 |
+| 原创动作（8 个） | 全部零穿模、硬件包络零越界；`原创-机械街舞` 等 6 个 6/6 Sim-to-Real 全绿，`高难-芭蕾侧踢高举` 5/6；地板/滚翻类以 `--floor --loops 2` 连滚验证 | `node .agents/skills/tonybot-action-dev/scripts/sim-action.mjs custom-actions/原创-机械街舞.rob --strict-hardware --sim2real` |
+| 工作台 | Vite 默认 `http://localhost:5173`；支持 `.rob` 拖入、FK/physics 热切与实时穿模告警 | `cd packages/tonybot-sim && pnpm dev` |
 
-### 3.4 关键诊断数据
-
-- **f4 关节角（semantic, deg）**：`r_hip_yaw=0 r_ankle=-37.6 r_knee=-7 r_hip_pitch=-31 r_hip_roll=4 l_elbow=-30.8 l_shoulder_roll=72.9 l_shoulder_pitch=20.2 l_hip_yaw=10.1 l_ankle=-20.2 l_knee=35.3 l_hip_pitch=2 l_hip_roll=0 r_elbow=29.2 r_shoulder_roll=76 r_shoulder_pitch=20.2`
-- **重力下 f4 关节跟踪误差**：`r_hip_pitch` 目标 +0.540 / 实际 -0.214（误差 -0.755 rad）是最大项；换速度伺服后误差 -0.043 但整机仍倒。
-- **无重力时**：f4 脚位置正常（l_foot x=-0.016），说明运动学映射对；有重力才被甩出（l_foot x=+0.146）。
-- **f3→f4 是崩溃点**：f3 时双脚着地、质心 z=-0.039、margin +32 mm；f4 开始质心从 z=-0.022 → -0.049（0.25 s）→ -0.129（0.5 s，出界）。
-- **反推结论**：f4 姿态质心偏离支撑面约 20 cm，整机 1.5 kg、身高 38 cm、脚宽 8 cm——**无论怎么分配质量，静态质心都不可能进单脚支撑面**。真机靠的是**主动平衡控制**（舵机实时对抗倾倒力矩，类似人单脚站时脚踝微调），不是静态平衡。
+8 个原创动作的完整档案（帧数、时长、穿模深度、单脚时长、Sim-to-Real 成绩）见 [custom-actions/README.md](custom-actions/README.md)。
 
 ---
 
-## 4. 已实现的 servoHold 闭环（现状）
+## 4. v0.9.0 本次接入与实测（2026-12-09）
 
-- 默认 **关闭**，不影响任何现有动作/测试。
-- 输入：躯干 pitch/roll 误差 + 质心 x/z 误差；输出：叠加到踝/髋/髋侧摆目标角的修正（带限幅、每步重算不累积）。
-- 实测效果：把 action-17 倒下时间 2.05 s → 约 **3.5 s**，但救不回来。
-- 侧向（roll/comX）反馈加了但默认增益为 0，未调出有效值。
-- UI 开关已在物理标定面板。
-
-代码位置：`rapierEngine.ts` 的 `servoHoldCorrection()` / `applyMotorTargets()`，`types.ts` 的 `ServoHoldConfig`。
+- **Studio 接入 3D 物理引擎**：新增 `apps/studio/src/components/TonybotSim3DViewport.tsx` 并嵌入 `ActionStudioView.tsx`，支持「3D 物理 (240Hz) / 3D FK / 2D 骨骼」一键切换、实时穿模红框告警、CoM 裕度 HUD、地板模式自动识别；Vite 开发映射与构建期自动拷贝 `simulator/assets/tonybot_rigged.glb`（3,606,460 B）至 `dist/tonybot-assets/tonybot_rigged.glb`。同步把 `ActionStudioView` 舵机角度读数由 180° 修正为真实 240°，`App.tsx` 徽章更新为 `v0.2.0`。`apps/group-control`（GroupControl Studio v1.5.1）随之明确为前代独立纯 UDP 群控版本，核心协议与 SQLite 动作库已被 Studio 吸收。
+- **修复 `hiwonder-core` Windows 构建阻塞**：`Cargo.toml` 补全 `[target.'cfg(target_os = "windows")'.dependencies] hidapi`（`windows-native`），`fleet_udp.rs` 补齐 `SCAN_TIMEOUT_MS_DEFAULT = 1200`、`DISPATCH_COPIES_DEFAULT = 3`；Windows 下 `cargo test` **19/19 全绿**，`hiwonder-cli` 编译通过。
+- **本机全绿实测**：`packages/tonybot-sim` 的 `pnpm typecheck` / `pnpm test`（45/45）/ `pnpm build:lib` / `pnpm build` 全部通过；`sim-action.mjs custom-actions/原创-机械街舞.rob --strict-hardware` `[PASS]`（`selfCollision=0mm`、`hwOk=true`、`endTilt=0.6°`）；`apps/studio` 的 `npm run check` 与 `npm run build` 0 错通过。以上均为本机 Windows 2026-12-09 实测结果，**不等于真机通过**。
 
 ---
 
-## 5. 建议下一步（给接手人）
+## 5. 待真机核验项
 
-**目标**：让 f4 及类似单脚姿态在模拟器里站住。
+> 仿真与域随机化通过**不等同于真机安全认证**。以下项目按优先级排列，首次实测必须全程人工轻扶、低速、平整高摩擦地面。
 
-**方向**：实现真正的**主动平衡控制器**（倒立摆/LQR 风格），而不是继续调物理参数。要点：
+1. **单脚平衡类**（`高难-深度燕式展翼`、`高难-单脚直腿前踢定格`）：真机躯干/电池/双臂质心是否比标定模型更靠前或更重；若前栽，记录倾角并反哺 `torso.comOffset`。
+2. **侧踢类**（`高难-芭蕾侧踢高举`，仿真 5/6）：真机髋侧摆 ID5/ID13 是否存在空程背隙、脚掌宽度/踝侧摆刚度是否低于模型；侧向护持必备。
+3. **深蹲类**（`高难-单脚深蹲起`）：蹲底 LX-824HV 满载扭矩/电压是否低于仿真 `maxForce` 标定。
+4. **地板/滚翻类**（`原创-前滚翻`、`原创-地板陀螺街舞`）：实地面摩擦与旋转角动量一致性；清理头顶与前方硬物，护持者位于侧后方。
+5. **通用**：电池电压 `> 11.8 V`；记录实机倾角/漂移/失败帧，作为 Sim-to-Real 误差证据。
 
-1. 状态量：躯干 pitch/roll 及其角速度、CoM 相对支撑脚的偏移、支撑脚接地状态。
-2. 控制量：踝 pitch、髋 pitch、髋 roll、手臂配重的目标角修正。
-3. 真机是多舵机协同闭环 + 可能上位机有实时平衡算法；需要确认真机控制架构（是否跑 LQR / 姿态 PID）。
-4. 实现位置建议：在 `TonybotPhysicsEngine` 里复用 `servoHoldCorrection` 的框架，扩展成完整状态反馈；可用 `getJointLocalQuaternions()` / `getBodyTransforms()` 取状态。
-5. 验证标准：action-17 全 30 帧（10.7 s）不倒；同时保持现有 38 个测试全绿。
-6. 参考：@inverted pendulum / ankle-hip strategy / ZMP 控制。
-
-**如果证实真机也没有主动平衡**（比如真机其实靠脚掌特殊结构或有人扶），则应回到物理模型核对：脚掌接触模型、质量分布、关节摩擦阻尼的真实值——但需要真机的实测数据（各部件重量、IMU 姿态读数）。
+详细对照诊断规则见 [custom-actions/README.md](custom-actions/README.md) 第 4 节与第 6 节。
 
 ---
 
-## 6. 需要向用户/真机确认的问题（若继续）
+## 6. 文档与入口
 
-1. 真机跑这个动作时，主控是否运行实时平衡算法？（若是，需要算法细节或至少 IMU 读数）
-2. 真机单脚站立那 7 秒的躯干 pitch/roll 实际角度是多少度？
-3. 真机各主要部件（躯干/大腿/小腿/脚/手臂）的实际重量？或整机质心三维坐标？
-
----
-
-## 7. 交接状态
-
-- 分支 main，所有改动已提交并推送到 `code.avorenq.com/admin/bot.git`。
-- `pnpm test` 38/38 通过，`pnpm typecheck` 通过，无临时诊断文件残留。
-- 未提交/未推送的内容：无。
+- 总门户与架构图：[README.md](README.md)
+- Agent 协作规范：[AGENTS.md](AGENTS.md)
+- 工作台操作手册与库 API：[packages/tonybot-sim/docs/workbench-and-api.md](packages/tonybot-sim/docs/workbench-and-api.md)
+- 物理根因与推导（权威）：[knowledge/docs/15-物理建模与仿真架构.md](knowledge/docs/15-物理建模与仿真架构.md)
+- 知识中心总索引：[knowledge/README.md](knowledge/README.md)

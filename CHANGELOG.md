@@ -1,21 +1,198 @@
 # Changelog
 
-## Unreleased
+## 0.11.2 - 2026-12-09
 
-### 0.7.15 — Studio 群控调度中心合并与 TCP 实时控制
+### Fixed
 
-- 合并 UDP / TCP 两个群控调度入口为单一「群控调度」中心；新增 TCP 实时帧、板载动作组播放、IMU 执行确认、可视化 cue 时间线、官方动作库检索、台账管理与实时在线/RTT。
-- 固件侧：看门狗在动作组播放期间挂起，WiFi 自动重连，UDP 发现，断线与闲置连接处理。
-- 详见 `changelog/0.7.15.md` 与 `apps/studio/CHANGELOG.md`。
+- 桌面端兼容早期网页导出的零版本 ACT-40 动作文件，包括《科目三》等现有原创动作。原版标记、EYPT 解密和异常帧检查继续有效。
+- 网页端导出 ACT-40 时写入规范的文件版本、帧标记和填充槽，桌面端可直接导入。
+
+## 0.11.1 - 2026-12-09
+
+### Fixed
+
+- 修复阵列场景及群控 3D 预览在高 DPI 下画布放大、阵型偏离可见区域的问题。镜头按机位包围范围和操作面板留白构图，环绕固定围绕同一中心。
+- 机器人关节动作以机位为锚，模型只沿竖直方向贴地。拖动时保留抓取偏移，播放和点击选中时机位保持稳定。
+- 恢复右键平移、滚轮缩放与镜头回正，播放期间保留手动构图。新增宽幅预演，调整舞台台面、LED 背板、地面灯光与各场景地坪细节。
+
+## 0.11.0 - 2026-12-09
 
 ### Added
+
+- Hiwonder Studio 新增独立「阵列场景」，支持 4 至 10 台 Tonybot、五种阵型、四种舞台、固定与环绕机位、拖动站位、角色分组、时间轴、错拍、镜像和本地伴奏。预设包含 5 机《科目三》与 10 机红毯挥手。
+- 「多机群控」加入内嵌 3D 预览，支持单动作、节目轨道以及从阵列打开生成的 UDP 9027／TCP 9028 节目。
+
+### Fixed
+
+- 两种协议的阵列节目按绑定的台账 UID 寻址。原创、上传与镜像动作留在预演，板载节目仅编译指定官方动作。编译时检查近距、未绑定、重复绑定和同机动作重叠。
+- 修复快速切换阵型时的模型加载提示残留，以及生产包缺少官方动作目录和舵机表的问题。
+
+### Verified
+
+- 本地 Windows 通过 25 项 Rust 核心测试、3 项阵列回归测试、Tauri `cargo check` 及 Vite 生产构建。
+- 生产 Web 构建通过 7 台与 10 台阵型切换和群控预览。使用模拟桌面接口核验 UDP／TCP 的目标名单与 TCP 节目移交。实体机群错拍、板载动作编号和现场急停待验收。
+
+## 0.10.4 - 2026-12-09
+
+### Added
+
+- **动作生成柔和/省力审计体系（`pose-kit.mjs` + `sim-action.mjs` + `SKILL.md`）**：新增 `GENTLE_SOFT_MARGIN`（`[25, 975]` 软限位保护）、`clampPoseGentle()`、`appendEasedTransition()`（余弦 S-曲线多段缓入缓出）、`auditGentleMotion()` 静态预审，以及 `sim-action.mjs` 全量 `effortAudit` 扭矩/冲击评分与 `--gentle` 低耗损硬门禁。
+- **2 个新一代「巧劲/大开大合低耗损」原创 `.rob` 动作**：新增 `custom-actions/巧劲-功夫鹤拳.rob`（49f / 17.92s，`maxTilt=36.1°`、双侧 `8.79s` 真单脚白鹤亮翅+空中前踹、`maxJointError=7.5°`、`shock=0.19g`）与 `custom-actions/巧劲-街舞大秀.rob`（48f / 16.56s，`maxTilt=34.2°`、大落差 Drop+双侧 `3.96s` B-Boy 单脚侧踢 Freeze、`maxJointError=7.2°`、`shock=0.23g`），均通过 `--strict-hardware --gentle --sim2real` **6/6 全绿**、0 穿模、`headHazard=safe` 与 `rob_safety.py violations=0`。
+
+### Verified
+
+- 两个已编译 `.rob` 二进制经 `sim-action.mjs --strict-hardware --gentle` 与 `rob_safety.py` 复测全绿。
+
+## 0.10.3 - 2026-12-09
+
+### Security & Hardware Safety (V3 三层安全审计)
+
+- **实机损伤反馈闭环**：记录 2026-12 实体 Tonybot 测试 `custom-actions/原创-前滚翻.rob` 结论——动作虽可完成但倒立承重冲击极大，**已实际导致头部/颈部转动马达损坏**；将 `原创-前滚翻.rob` 标记为高危实验归档，严禁带头直上真机。
+- **240 Hz 物理头颈冲击遥测与硬门禁**：`packages/tonybot-sim` 新增 `HeadHazardTelemetry`（实时监测头顶 5 点离地高、下行撞击速度与躯干倒立 `≥ 135°` 状态）；`sim-action.mjs` 默认拦截 `headHazard === 'critical'`（`--allow-head-impact` 仅限拆头软垫实验）；Studio 3D 顶栏新增「头颈极危 / 头部低隙」实时告警胶囊。
+- **三端静态 `.rob` 安全审计同步升级**：`tools/python/rob_safety.py`、`apps/studio/src-tauri/crates/hiwonder-core/src/rob_safety.rs` 与 `ActionStudioView.tsx` 同步新增 `HEAD_NECK_INVERSION_HAZARD`（硬拦截）与 `GROUND_RECOVERY_CHASSIS_IMPACT`（软垫提醒），全仓 100+ 官方动作 0 误报、`原创-前滚翻.rob` 精准拦截。
+- **规范与文档同步**：更新 `custom-actions/README.md`、`knowledge/docs/03-安全模型与约束.md`、`.agents/skills/tonybot-action-dev/SKILL.md` 与 `AGENTS.md`（升级为三门禁）。
+
+### Verified
+
+- `packages/tonybot-sim`: `pnpm test` (**46/46** 通过) + `pnpm typecheck` 0 错误；
+- `apps/studio`: `npm run check` 0 错误、`cargo test -p hiwonder-core` (**23/23** 通过)；
+- `tools/python/rob_safety.py` 与 `sim-action.mjs` 全量复测通过（`原创-前滚翻.rob` 双层硬拦截，直立/舞蹈/俯卧撑全部 `safe` 放行）。
+
+## 0.10.2 - 2026-12-09
+
+### Fixed
+
+- **中文 Windows 局域网自动扫网与 TCP RTT 保留（Rust `hiwonder-core`）**：
+  - `apps/studio/src-tauri/crates/hiwonder-core/src/fleet_udp.rs` 抽离 `parse_windows_ipconfig_subnets()`，修复中文 Windows `ipconfig` 输出含 `(首选)` 后缀导致 IPv4 解析失败的问题，并对 `vEthernet` / `WSL` / `Hyper-V` / `Docker` / `Mihomo` / `Clash` / `Tailscale` 等虚拟网卡降权排序，优先扫描真实局域网 `/24` 网段；
+  - `apps/studio/src-tauri/crates/hiwonder-core/src/fleet_tcp.rs` 新增 `discover_with_rtt()`，修复仅 TCP 响应设备在 `merge_smart_scan_results()` 中 `rtt_ms` 被硬编码清零为 `0ms` 的问题。
+- **动作工作台核心算法与交互修复（`ActionStudioView.tsx` + `KinematicPuppet2D.tsx` + `App.tsx`）**：
+  - 修复 `handleMirrorPose()` 左右镜像公式在 ID1/ID5/ID6/ID9/ID13/ID14 通道方向符号不一致导致的 6 路舵机反向错误，统一按 `target.neutral - (srcVal - src.neutral)` 换算；
+  - 修复 `KinematicPuppet2D.tsx` 正视图 `hipCor`/`ankleRoll` 左右对称方向相反的问题，优化正/侧视脚踝关节标签（`ID1`/`ID2`/`ID9`/`ID10`）防遮挡，并新增拖拽实时角度/RAW 浮标与双击关节回中立位；
+  - 修复右栏 16 路关节角度换算（优先使用 `sim_direction_sign`）、`App.tsx` 降级舵机表补全真实 16 路中文名、保持 `ActionStudioView` 切页保活（切 Tab 不丢 3D 物理与编辑状态）、底部多帧时间轴横向可滚动、物理热调浮卡外部点击/Esc/切视图自动关闭、官方 JSON 中文分类横向滚动条、Web 预览本地安全审计与动作拼接完整可用。
+- **多机群控、ESP32 配网与设备自检细节完善（`UnifiedFleetView.tsx` + `Esp32ProvisionView.tsx` + `DiagnosticsView.tsx` + `index.css`）**：
+  - 统一 `UnifiedFleetView.tsx` TCP/UDP 节目编排分组下拉与 TCP 可编辑动作/次数/追加节点、隐藏空方案下拉、补齐 UDP Web 预览动作列表并移除 `type 1` 内部术语、「扫描发现」全部入库后自动切换「已全部入库」、未轮询 TCP 显示「待检测」；
+  - 修复 `Esp32ProvisionView.tsx` 与 `DiagnosticsView.tsx` 在 React StrictMode 挂载时的重复探针/重复日志；`Esp32ProvisionView.tsx` 新增 Wi-Fi 密码显隐、删文件二次确认、`scriptDirty` 防覆盖与 Web 预览演练；
+  - `DiagnosticsView.tsx` 修复窄屏头部、动态 `<mpath>` 路径提升至单一 `<defs>`、右抽屉节点徽章中文化与终端限高滚底；清理 `index.css` 残留 `@xyflow/react` 死样式并修复 Windows 深色原生 `<select>` 选项可读性。
+
+### Verified
+
+- `cargo test --manifest-path apps/studio/src-tauri/crates/hiwonder-core/Cargo.toml`：**22/22** 通过；
+- `cargo check --manifest-path apps/studio/src-tauri/Cargo.toml`（配合 `hiwonder-cli` sidecar）：0 错误通过；
+- `cd apps/studio && npm run check && npm run build`：`tsc --noEmit` 0 错误、Vite 生产构建 0 错误；
+- Headless Chrome CDP 端到端交互与深浅双主题 11 屏视觉验收（`http://localhost:1420`，1280×800）：0 控制台错误。
+
+## 0.10.1 - 2026-12-09
+
+### Changed
+
+- **设备自检页炫酷重做（`DiagnosticsView.tsx` + `index.css`）**：
+  - 全新设计「硬件链路自检中心」空间遥测界面：顶部配备发光圆环健康评分仪（`0–100 SCORE`）+ 三路可点击硬件链路卡片（ESP32 串口 / MM32 HID / Wi-Fi 机群）+ 一键入库与三阶段动态深度自检按钮；
+  - 用自研交互式 **SVG 硬件总线拓扑蓝图** 替代默认 ReactFlow 方框：含 PCB 蓝图微点阵与径向氛围辉光、沿贝塞尔曲线流动的发光数据包脉冲（`<animateMotion>` + CSS 虚线能量流）、**16-DOF LX-824HV 实时舵机 LED 矩阵（ID 1–16 四肢分色）**、**旋转双模局域网雷达仪**与动态在线机器人卡片（TCP/UDP 双徽章 + RTT 延迟），底部附 4 路实时信号波形监测条；
+  - 后端无线自检升级为 **`api.fleetSmartScan`**（自动探测本机 `/24` 网段 + 并行 TCP 9028/UDP 9027），并支持右侧「节点深度遥测」抽屉的 **单路重测**、一键入库与 DHCP IP 同步，以及 Web 预览模式的三阶段动态演练探针（带「演示探针」徽章区分真机）；
+  - 底部「探针终端」新增扫描进度条与一键复制日志。
+
+### Verified
+
+- `cd apps/studio && npm run check && npm run build`：`tsc --noEmit` 0 错误、Vite 生产构建 0 错误；
+- 浏览器实机视觉验收（`http://localhost:1420`，1280×800）：深色与浅色双主题下「硬件链路自检中心」与右侧节点深度遥测抽屉均 0 控制台报错、0 重叠裁切。
+
+## 0.10.0 - 2026-12-09
+
+### Added
+
+- **多机群控双模智能局域网扫描（Rust + 前端发现面板）**：
+  - `apps/studio/src-tauri/crates/hiwonder-core/src/fleet_udp.rs` 新增 `detect_local_subnets()`（Windows 默认路由 + `ipconfig` 隐藏窗口解析 / Unix `hostname -I`，自动识别所有私有局域网 `/24` 网段）、`parse_subnet_prefix()` 与 `scan_robots_with_hints()`（同时对全局广播 `255.255.255.255:9027`、各子网广播 `a.b.c.255:9027` 与单播 `/24` 并发扫描）；
+  - `apps/studio/src-tauri/crates/hiwonder-core/src/fleet_tcp.rs` 升级 `discover()` 为「自动识别本机 `/24` + UDP 发现 + 48 线程并行直连 TCP 9028 握手探测」三路合一，并新增 `smart_scan()` 与 `merge_smart_scan_results()` 合并同一 IP 的 TCP/UDP 双协议能力、MAC 与 RTT；
+  - 新增 Tauri 命令 `fleet_smart_scan`（`commands.rs` / `main.rs` / `src/types/studio.ts` / `src/lib/tauri.ts`）；
+  - `apps/studio/src/components/UnifiedFleetView.tsx` 接入 `fleetSmartScan`、可折叠自定义扫描网段输入框、「扫描发现」双协议徽章卡片（TCP 绿标 / UDP 蓝标 / MAC 匹配 DHCP 换 IP 一键更新 / 全部入库）、UDP 分组批量 RTT 校准、自定义分组快捷胶囊以及 Web 预览模式演示机群。
+- **动作工作台增强功能**：
+  - `apps/studio/src/components/ActionStudioView.tsx` 与 `TonybotSim3DViewport.tsx` 新增 60fps `requestAnimationFrame` 帧间连续线性插补平滑播放、顶部胶囊「物理参数热调」毛玻璃浮卡（重力 Y / 地面摩擦 / 舵机刚度倍率 / `servoHold` 开关 / 前推与侧推扰动 / 恢复默认）、一键「左右镜像」（按 `mirror_id` + `neutral` + `direction_sign` 对称换算）、全局快捷键（`Space` 播放/暂停、`←`/`→` 切帧、`R` 复位物理）以及 Web 预览模式纯前端 `.rob` 导入/导出（直调 `@avorenq/tonybot-sim` `parseRobBuffer` / `buildRobBytes` / `encryptActionBytes`）。
+
+### Changed
+
+- **高精度双视角可拖拽 2D 骨骼蓝图重做（`KinematicPuppet2D.tsx`）**：
+  - 彻底重写 `apps/studio/src/components/KinematicPuppet2D.tsx`，按 `packages/tonybot-sim/src/config.ts` `SERVO_LAYOUT_BASE` 纠正全部 16 路舵机通道、中立位与方向映射（修复旧版 `pose[2]/[3]/[4]/[13]` 错位与 `±85°` 错误缩放），统一 `0..1000 → 0°–240°`（`0.24°/unit`）；
+  - 新增「双视图（正面冠状面 X–Y + 侧面矢状面 Z–Y）/ 正视图 / 侧视图」三模切换、纯数学正运动学地面自动贴齐、2D 质量加权 CoM 铅垂线与支撑区间标注、Pointer Events 拖拽关节环实时回写舵机角度（`onChangeServo`），并全量改用 Spatial iOS CSS 变量适配深浅双主题。
+- **硬件关节显示名同步**：`data/servo-map.json` 将 ID1 / ID9 的 `label_zh` / `label_en` 更新为实机真实的「右踝侧摆轴 / 左踝侧摆轴」（保留 `joint: "r_hip_yaw" / "l_hip_yaw"` 键名以维持向后兼容）。
+
+### Verified
+
+- `cargo test --manifest-path apps/studio/src-tauri/crates/hiwonder-core/Cargo.toml`：**21/21** 通过（新增子网前缀解析与 TCP/UDP 合并单测）；
+- `cargo check --manifest-path apps/studio/src-tauri/Cargo.toml`（配合 `hiwonder-cli` sidecar）：0 错误通过；
+- `cd apps/studio && npm run check && npm run build`：`tsc --noEmit` 0 错误、Vite 生产构建 0 错误、`tonybot_rigged.glb` 自动打包确认；
+- 浏览器实机视觉验收（`http://localhost:1420`，1280×800）：已逐屏核验「3D 物理 + 物理热调浮卡」「2D 骨骼双视角（深色 + 浅色，行走步态与挥手姿态）」「多机群控智能扫描发现面板与在线 RTT」，0 控制台报错、0 重叠裁切；真机局域网多机实测与桌面安装包打包待硬件环境执行。
+
+## 0.9.1 - 2026-12-09
+
+### Changed
+
+- **Hiwonder Studio 全界面 Spatial iOS / macOS 毛玻璃重设计**（与 `packages/tonybot-sim` 视觉语言 100% 统一，默认深色并支持一键切换浅色外观）：
+  - 重写 `apps/studio/src/index.css`：引入完整 Spatial iOS CSS Design Tokens（`--bg`、`--glass`、`--glass-strong`、`--card`、`--specular`、`--accent`、`--accent-2`、`--danger` 及 `[data-theme="light"]`）与 `.ios-glass` / `.ios-card` / `.ios-seg` / `.ios-btn` / `.ios-input` / `.ios-slider` 组件样式，彻底去除旧版赛博网格、霓虹外发光与硬编码深色类；
+  - 重写 `apps/studio/src/App.tsx`：毛玻璃顶栏、4 页 iOS 分段导航（默认打开「动作与仿真」）、深浅主题切换（联动 3D 场景 `applyTheme`）与右上角常驻红色胶囊「全员急停」；
+  - 重写 `apps/studio/src/components/ActionStudioView.tsx` 与 `TonybotSim3DViewport.tsx`：升级为全屏 3D 画布为主体 + 顶部遥测状态胶囊 + 左右可折叠毛玻璃浮层（动作库/拼接/文件审计 & 16 关节/烧录直连/示教零位）+ 底部悬浮时间轴 Dock，保留 `3D 物理 / 3D FK / 2D 骨骼` 切换与全屏 `.rob` 拖拽；
+  - 新建 `apps/studio/src/components/UnifiedFleetView.tsx` 并移除旧 `TcpFleetView.tsx` 与 `FleetSchedulerView.tsx`：重构为极简三栏「我的机群 → 主控舞台（即时遥控九宫格 / 节目编排 + 本地音乐同步与倒计时）→ 动作库挑选」，同时支持 **TCP 9028 实时** 与 **UDP 9027/9025 广播**双协议无缝切换，底层握手探测 / 单帧姿态 JSON / 原样 ACK 明细收进底部可折叠「高级调试」抽屉；
+  - 重写 `apps/studio/src/components/Esp32ProvisionView.tsx`（macOS「设置」分组两栏布局）与 `apps/studio/src/components/DiagnosticsView.tsx`（Apple 健康状态总览卡 + 毛玻璃 ReactFlow 拓扑）。
+
+### Verified
+
+- `cd apps/studio && npm run check`（`tsc --noEmit`，`strict` + `noUnusedLocals` + `noUnusedParameters`）0 错误；
+- `cd apps/studio && npm run build`（Vite 生产构建）0 错误，自动拷贝 `simulator/assets/tonybot_rigged.glb` 至 `dist/tonybot-assets/tonybot_rigged.glb`；
+- 全 `apps/studio/src/` 扫描残留硬编码 `slate`/赛博样式：0 命中。
+
+## 0.9.0 - 2026-12-09
+
+### Added
+
+- **Hiwonder Studio 正式接入 `@avorenq/tonybot-sim` 240 Hz Rapier3D 物理引擎**：`apps/studio/src/components/TonybotSim3DViewport.tsx` 嵌入 `ActionStudioView.tsx`，支持「3D 物理 (240Hz) / 3D FK / 2D 骨骼」一键切换、实时穿模红框告警、CoM 裕度 HUD、地板模式自动识别；Vite 开发映射与构建期自动拷贝 `simulator/assets/tonybot_rigged.glb`（3,606,460 B）至 `dist/tonybot-assets/tonybot_rigged.glb`。同步将 `ActionStudioView` 舵机角度读数从 180° 修正为真实 240°，`App.tsx` 徽章更新为 `v0.2.0`。
+- **产品收口定位**：明确为「1 个统一旗舰桌面端 Hiwonder Studio（已完整收编多机群控 + 接入 3D 物理仿真）+ 1 个可嵌入物理引擎库 `@avorenq/tonybot-sim`（独立工作台 / 无头压测）+ 离线动作研发底座 + 2 个前代历史版（`apps/group-control`、`simulator`）」。`apps/group-control/`（GroupControl Studio v1.5.1）不再与 Studio 并列为平级新主线，标注为前代独立纯 UDP 群控版本，核心协议与 SQLite 动作库已被 Studio 吸收，作为轻量独立稳定版 / 历史对照保留。
+
+### Changed
+
+- **群控能力统一并入 Studio**：Rust `hiwonder-core` 同时内置 UDP 9027/9025 群控/编排 + 新一代 TCP 9028 实时姿态群控 + 3 份 SQLite 动作库；根 `README.md`、`AGENTS.md`、`HANDOFF.md` 与 `knowledge/docs/01-项目总览.md` 同步上述产品收口定位。
+- **验证口径同步**：`knowledge/docs/06-验证与发布.md`、`17-工具链路径与开发指南.md`、`19-常见问题与故障排查.md` 将此前标注的「`hiwonder-core` Windows 缺 `hidapi` 待修复阻塞」更新为「v0.9.0 已修复并通过 19/19 单测」，并补充 `apps/studio` 集成 `@avorenq/tonybot-sim` 的前端校验命令 `npm run check && npm run build`。
+
+### Fixed
+
+- **`hiwonder-core` Windows 构建阻塞**：`apps/studio/src-tauri/crates/hiwonder-core/Cargo.toml` 补全 `[target.'cfg(target_os = "windows")'.dependencies] hidapi`（`windows-native`），并补齐 `fleet_udp.rs` 缺失常量 `SCAN_TIMEOUT_MS_DEFAULT = 1200`、`DISPATCH_COPIES_DEFAULT = 3`；Windows 下 `cargo test` **19/19 全绿**且 `hiwonder-cli` 编译通过。
+
+### Verified
+
+- `apps/studio/src-tauri/crates/hiwonder-core`：Windows 下 `cargo test` **19/19** 全绿，`hiwonder-cli` 编译通过。
+- `packages/tonybot-sim`：`pnpm typecheck`、`pnpm test`（**45/45**）、`pnpm build:lib`、`pnpm build` 全部通过；`sim-action.mjs custom-actions/原创-机械街舞.rob --strict-hardware` `[PASS]`（`selfCollision=0mm`、`hwOk=true`、`endTilt=0.6°`）。
+- `apps/studio`：`npm run check`（`tsc --noEmit`）与 `npm run build`（Vite 生产构建）0 错通过，`tonybot_rigged.glb`（3,606,460 B）自动打包至 `dist/tonybot-assets/tonybot_rigged.glb`。
+- 以上均为本机 Windows 2026-12-09 实测结果；**真机实测仍待核验**。
+
+## 0.8.0 - 2026-12-09
+
+### Changed
+
+- **统一单仓元文件重整**：根 `AGENTS.md` 重写为单一自洽的《Tonybot Unified Monorepo — Agent 协作规范》，消除旧版「Tonybot Action Simulator」与「Unified Monorepo Guide」前后两段互相矛盾的定位、入口与验证口径；根 `README.md` 升级为开源统一单仓总门户（全仓 Mermaid 架构图、四大子系统概览、完整文档导航总表、与实际结构一致的目录树、8 原创动作总表、四大子系统快速开始）；`HANDOFF.md` 移除自相矛盾的「修正前调查日志」、个人本机路径与旧仓地址，重写为 `v0.8.0` 当前交接基线。
+- **去重归档**：`legacy/` 收敛为索引式归档；群控历史实现归入 `apps/group-control/legacy/`（python-tkinter / rust-egui）；`knowledge/` 明确定位为权威文档中心，`simulator/assets/tonybot_rigged.glb` 保持单一事实源、禁移动。
+
+### Added
+
+- **仿真工作台与核心库完整文档**：新增 `packages/tonybot-sim/docs/workbench-and-api.md` —— Mermaid 架构图、浏览器工作台逐面板操作手册（FK/Rapier3D、7 组标定姿态、16 路舵机滑杆、200 动作库、全屏 `.rob` 拖入与地板/滚翻断电策略、2D CoM 雷达、3D 叠层、物理参数热调范围、冲量测试、`servoHold`、`physics.json` 导出、主题/视角复位）、TypeScript 核心库 API 参考、`physics.json` Schema 与 6 组碰撞位掩码 / 38 对自碰撞清单、`glbRig` 运行时重挂说明。
+- **原创动作库档案**：新增 `custom-actions/README.md`，完整建档 8 个 `.rob`（文件大小 / 帧数 / 时长 / 穿模深度 / Sim-to-Real 6 工况成绩 / 编排亮点），附统一复测命令、`rob_safety.py` 审计、工作台预览与首次真机护持清单。
+- **核心技术文档纠错**：`packages/tonybot-sim/README.md` 测试数 `41 → 45`（config 11 / fkGroundAlign 4 / physics 21 / stability 9）、端口统一为 Vite 默认 `5173`、增加双层文档导航；`tonybot-action-dev` 技能修正工作台端口 `15173 → 5173`、旧仓路径注释 `bot/ → tonybot/`、补齐 2 个原创街舞基准动作使 8 个原创动作 100% 覆盖，并使 `sim-action.mjs` 顶部 6 工况注释与实际 `matrix` 代码（第 369 行）对齐。
+
+### Verified
+
+- `packages/tonybot-sim`：**45/45** 项测试通过（config 11 / fkGroundAlign 4 / physics 21 / stability 9）；`apps/studio` `hiwonder-core` 15/15 单测通过；4 个官方 `EYPT` 样本往返逐字节一致；8 个原创 `.rob` 零穿模且 `rob_safety.py violations = 0`。
+- 物理根因（ID1/ID9 踝侧摆 Z 轴、0–240° 行程、折算电枢惯量、多轴同步限速）与详细推导见 `knowledge/docs/15-物理建模与仿真架构.md`；真机实测仍待核验。
+
+## 0.7.15 - 2026-12-08
+
+### Added
+
+- **Studio 群控调度中心合并与 TCP 实时控制**：合并 UDP / TCP 两个群控调度入口为单一「群控调度」中心；新增 TCP 实时帧、板载动作组播放、IMU 执行确认、可视化 cue 时间线、官方动作库检索、台账管理与实时在线/RTT。固件侧：看门狗在动作组播放期间挂起，WiFi 自动重连，UDP 发现，断线与闲置连接处理。详见 `changelog/0.7.15.md` 与 `apps/studio/CHANGELOG.md`。
 
 - **独立可维护模拟子包 `packages/tonybot-sim`（`@avorenq/tonybot-sim`）**：
   - 将机器人动作模拟核心拆分为框架无关的 TypeScript 子包（ESM/CJS + `.d.ts`），直连源仓库单源 `simulator/assets/tonybot_rigged.glb` 与 `data/official-actions/`，未触碰既有 `simulator/` 与 `avorenq/creator`。
   - **Rapier3D WASM 刚体物理引擎（`src/physics/rapierEngine.ts`、`data/physics.json`）**：从 `tonybot_rigged.glb` 精确抽取 17 刚体（15 视觉刚体 + 2 过渡载架）与 16 路转动副枢轴（SI 米/千克单位，`dt = 1/240s`），支持 PD 位置伺服电机、机械限位、地面/脚掌摩擦联动热调、外力冲量扰动、倾倒判定与可选倒地断电开关（`cutMotorsOnFall`）。
   - **准静态稳定性与 3D 叠层（`src/physics/stability.ts`、`src/render/physicsOverlay.ts`）**：实时计算加权 3D 质心 CoM、Andrew 凸包真实脚掌支撑多边形与稳定裕度，提供 3D 质心球/投影垂线/支撑面/双脚接地环可视化（明确标注为仿真参考，非实机安全认证）。
   - **统一双模式渲染场景与独立调试工作台（`src/render/tonybotScene.ts`、`src/workbench/`）**：支持 `FK 运动学 / Rapier3D 物理` 无缝热切、`.rob`（ACT-40 / EYPT）拖拽解析、200 官方动作搜索回放、16 路舵机实时滑块、物理参数热调与 `physics.json` 导出。
-  - **物理模型写实标定**：`data/physics.json` 支持每个刚体独立 `comOffset`（缺省回退 `collider.center`），碰撞几何仍严格贴合 GLB AABB；按真实 Hiwonder Tonybot 重调质量分配（整机 1.86 kg，躯干 0.62 kg，质心下移至胸腔中后部 `Y=0.23 / Z=-0.02 m`，合成 CoM 约 17 cm）与腿部/踝部 PD。10 号鞠躬、51 号左侧踢不再前扑，立正微晃降至约 1°。物理为自由刚体，允许单脚/双脚真实离地与重新着地，无磁铁/焊接/外部扶正约束。
+  - **物理模型写实标定**：`data/physics.json` 支持每个刚体独立 `comOffset`（缺省回退 `collider.center`），碰撞几何仍严格贴合 GLB AABB；按真实 Hiwonder Tonybot 重调质量分配与腿部/踝部 PD。10 号鞠躬、51 号左侧踢不再前扑，立正微晃降至约 1°。物理为自由刚体，允许单脚/双脚真实离地与重新着地，无磁铁/焊接/外部扶正约束。
+    - **标定值冲突注记（v0.8.0 核正）**：本版本当时记录的「整机 `1.86 kg` / 躯干 `0.62 kg` / 质心 `Y=0.23, Z=-0.02 m` / 合成 CoM 约 `17 cm`」为当时的旧值；后续按用户实测要求统一标定为**整机 `1.5 kg`、躯干 `0.45 kg`、`torso.comOffset = [-0.000037, 0.275, -0.01]`、合成 CoM 约 `19 cm`**，以当前 `data/physics.json` 与 `packages/tonybot-sim/README.md` 为准（详见 `knowledge/docs/15-物理建模与仿真架构.md`）。
   - **FK 支撑脚贴平对齐**：`TonybotScene` 新增 `fkGroundAlign?: 'support-foot' | 'torso-locked'`（默认前者）与 `setFkGroundAlign/getFkGroundAlign`；纯函数 `computeSupportFootAlignment` 依据双脚底法线的最短弧四元数把支撑脚掌铺平，躯干自然呈现鞠躬/侧倾（10 号鞠躬第 3 帧躯干前倾约 21°）。工作台增加「支撑脚贴平 / 躯干锁定」切换按钮与「双脚接地 / 单脚支撑 / 腾空」遥测。
 
 ### Fixed
@@ -25,7 +202,7 @@
 
 ### Verified
 
-- `cd packages/tonybot-sim && pnpm test`：4 个测试文件 / 37 条用例全过（含真实 Rapier3D WASM 立正稳态、举臂平衡、外力推倒、`cutMotorsOnFall`、摩擦热调与复位确定性校验；新增 7 个官方真实动作物理回归、离地落回与 FK 支撑脚对齐测试）。
+- `cd packages/tonybot-sim && pnpm test`：4 个测试文件全过（**当前基线 45 条用例：config 11 / fkGroundAlign 4 / physics 21 / stability 9**；本版本发布时为 37 条，后续新增官方动作物理回归、离地落回与 FK 支撑脚对齐用例）。含真实 Rapier3D WASM 立正稳态、举臂平衡、外力推倒、`cutMotorsOnFall`、摩擦热调与复位确定性校验。
 - `pnpm typecheck`、`pnpm build:lib`（ESM 66.44 kB / CJS 53.77 kB）与 `pnpm build`（独立工作台 `dist-demo`）全部通过。
 - 修复复核中发现的多 primitive 脚掌节点 `createGroundProbe` 兼容问题与首帧 `dt` 保护；尚未在真实浏览器 WebGL 中目视交互验收及接入 `avorenq/creator`。
 

@@ -1,7 +1,7 @@
 {
   "name": "hiwonder-studio",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.11.2",
   "description": "Hiwonder Unified Robotics Studio: ESP32 Provisioning, Action Studio (.rob & Experimental HID), and Fleet Group Control",
   "type": "module",
   "scripts": {
@@ -9,11 +9,13 @@
     "check": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "build:cli:win": "cargo build --manifest-path src-tauri/Cargo.toml -p hiwonder-core --target x86_64-pc-windows-gnu --release --bin hiwonder-cli && mkdir -p src-tauri/binaries release && cp src-tauri/target/x86_64-pc-windows-gnu/release/hiwonder-cli.exe src-tauri/binaries/hiwonder-cli-x86_64-pc-windows-gnu.exe && cp src-tauri/target/x86_64-pc-windows-gnu/release/hiwonder-cli.exe release/hiwonder-cli.exe",
-    "build:win": "npm run build:cli:win && tauri build --target x86_64-pc-windows-gnu --bundles nsis && cp \"src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/Hiwonder Studio_0.2.0_x64-setup.exe\" release/ && cp src-tauri/target/x86_64-pc-windows-gnu/release/hiwonder-studio.exe release/",
+    "build:win": "npm run build:cli:win && tauri build --target x86_64-pc-windows-gnu --bundles nsis && cp \"src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/Hiwonder Studio_0.11.2_x64-setup.exe\" release/ && cp src-tauri/target/x86_64-pc-windows-gnu/release/hiwonder-studio.exe release/",
     "preview": "vite preview",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@avorenq/tonybot-sim": "file:../../packages/tonybot-sim",
+    "@dimforge/rapier3d-compat": "^0.21.0",
     "@tauri-apps/api": "^2.5.0",
     "@xyflow/react": "^12.12.1",
     "clsx": "^2.1.1",
@@ -21,12 +23,15 @@
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "tailwind-merge": "^3.7.0"
+    "tailwind-merge": "^3.7.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.5.0",
+    "@types/node": "^22.18.0",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.4.1",
     "autoprefixer": "^10.4.21",
     "postcss": "^8.5.3",

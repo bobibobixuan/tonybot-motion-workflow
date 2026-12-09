@@ -38,7 +38,26 @@ pub fn audit_rob_action(action: &RobAction) -> SafetyReport {
         });
     }
 
+    let mut somersault_frames: Vec<(usize, bool)> = Vec::new();
+    let mut fwd_pike_indices: Vec<usize> = Vec::new();
+    let mut back_bridge_indices: Vec<usize> = Vec::new();
+
     for (idx, frame) in action.frames.iter().enumerate() {
+        let p = &frame.pose;
+        let overhead_push = p[7] <= 80 && p[15] >= 920;
+        let fwd_pike = p[3] >= 780 && p[11] <= 220;
+        let ext_ankle = p[1] <= 150 && p[9] >= 850;
+        let back_bridge = p[3] <= 220 && p[11] >= 780;
+        if fwd_pike {
+            fwd_pike_indices.push(idx);
+        }
+        if back_bridge {
+            back_bridge_indices.push(idx);
+        }
+        if overhead_push && fwd_pike {
+            somersault_frames.push((idx, ext_ankle));
+        }
+
         if frame.duration_ms < 20 || frame.duration_ms > 5000 {
             issues.push(SafetyIssue {
                 severity: SafetySeverity::Error,
@@ -105,6 +124,52 @@ pub fn audit_rob_action(action: &RobAction) -> SafetyReport {
                 }
             }
         }
+    }
+
+    for &(idx, has_ext_ankle) in &somersault_frames {
+        let extra = if has_ext_ankle {
+            " + 极限前倾踝压"
+        } else {
+            ""
+        };
+        issues.push(SafetyIssue {
+            severity: SafetySeverity::Error,
+            frame_index: Some(idx),
+            servo_id: None,
+            code: "HEAD_NECK_INVERSION_HAZARD".to_string(),
+            message: format!(
+                "第 {} 帧触发倒立/滚翻头颈承重高危姿态（双肩过顶推地 + 极限前倾折髋{}）：实机已验证此类动作虽可完成但对机体伤害极大，已造成头部/颈部转动马达损坏，禁止带头或无厚软垫防护直上真机",
+                idx + 1,
+                extra
+            ),
+        });
+    }
+
+    let lower_name = action.name.to_lowercase();
+    let is_roll_named = ["前滚翻", "后滚翻", "空翻", "somersault", "frontflip", "backflip"]
+        .iter()
+        .any(|kw| lower_name.contains(kw));
+    if somersault_frames.is_empty() && is_roll_named {
+        issues.push(SafetyIssue {
+            severity: SafetySeverity::Error,
+            frame_index: None,
+            servo_id: None,
+            code: "HEAD_NECK_INVERSION_HAZARD".to_string(),
+            message: "动作名称属于倒立滚翻类高危动作：实机已证实会压损头部/颈部转动马达，禁止未拆除头部组件或无厚软垫保护下直接上真机".to_string(),
+        });
+    }
+
+    let has_ground_recovery_flip = fwd_pike_indices
+        .iter()
+        .any(|&a| back_bridge_indices.iter().any(|&b| a.abs_diff(b) <= 5));
+    if has_ground_recovery_flip && somersault_frames.is_empty() {
+        issues.push(SafetyIssue {
+            severity: SafetySeverity::Warning,
+            frame_index: None,
+            servo_id: None,
+            code: "GROUND_RECOVERY_CHASSIS_IMPACT".to_string(),
+            message: "检测到地面倒地/后桥翻身姿态切换：请铺设软垫并留意头部/颈部舵机与背壳触地冲击".to_string(),
+        });
     }
 
     if let (Some(first), Some(last)) = (action.frames.first(), action.frames.last()) {
@@ -188,6 +253,51 @@ mod tests {
         let report = audit_rob_action(&bad);
         assert!(!report.safe);
         assert!(report.error_count >= 17);
+    }
+
+    #[test]
+    fn detects_inverted_somersault_head_neck_hazard() {
+        let mut somersault_pose = NEUTRAL_POSE;
+        somersault_pose[7] = 0;    // ID8 l_shoulder_pitch overhead
+        somersault_pose[15] = 1000; // ID16 r_shoulder_pitch overhead
+        somersault_pose[3] = 856;  // ID4 r_hip_pitch deep forward pike
+        somersault_pose[11] = 144; // ID12 l_hip_pitch deep forward pike
+        somersault_pose[1] = 54;   // ID2 r_ankle_pitch extreme forward throw
+        somersault_pose[9] = 945;  // ID10 l_ankle_pitch extreme forward throw
+
+        let roll = RobAction {
+            name: "原创-前滚翻".to_string(),
+            tag: RobTag::Plain,
+            header_version: 2,
+            header_reserved: 0,
+            frames: vec![
+                RobFrame {
+                    index: 0,
+                    duration_ms: 350,
+                    reserved_a: 0,
+                    reserved_b: 0,
+                    pose: NEUTRAL_POSE,
+                    extra_channels: default_filler_channels(),
+                },
+                RobFrame {
+                    index: 1,
+                    duration_ms: 340,
+                    reserved_a: 0,
+                    reserved_b: 0,
+                    pose: somersault_pose,
+                    extra_channels: default_filler_channels(),
+                },
+            ],
+        };
+
+        let report = audit_rob_action(&roll);
+        assert!(!report.safe);
+        assert!(
+            report
+                .issues
+                .iter()
+                .any(|i| i.code == "HEAD_NECK_INVERSION_HAZARD" && i.severity == SafetySeverity::Error)
+        );
     }
 }
 
